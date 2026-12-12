@@ -811,6 +811,9 @@ export const FISH_HOUSE_BASE_URL = "https://raw.githubusercontent.com/alwjyhnyaz
 
 export const getFishHouseImageUrl = (level: number) => {
   const currentLevel = Math.max(1, Math.min(Number(level) || 1, 35));
+  if (currentLevel === 31) {
+    return "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/Aamaaq/refs/heads/main/level-32.png";
+  }
   const formattedLevelNum = String(currentLevel).padStart(2, '0');
   return `${FISH_HOUSE_BASE_URL}${formattedLevelNum}.png`;
 };

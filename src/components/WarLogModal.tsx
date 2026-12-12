@@ -64,6 +64,15 @@ interface WarLogModalProps {
   tribeInvitations?: TribeInvitation[];
   onAcceptTribeInvite?: (inv: TribeInvitation) => void;
   onDeclineTribeInvite?: (inv: TribeInvitation) => void;
+  friendRequests?: Array<{
+    id: string;
+    senderId: string;
+    senderName: string;
+    senderAvatar?: string;
+    createdAt?: string;
+  }>;
+  onAcceptFriendRequest?: (req: any) => void;
+  onDeclineFriendRequest?: (req: any) => void;
 }
 
 export const WarLogModal: React.FC<WarLogModalProps> = ({
@@ -80,6 +89,9 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
   tribeInvitations = [],
   onAcceptTribeInvite,
   onDeclineTribeInvite,
+  friendRequests = [],
+  onAcceptFriendRequest,
+  onDeclineFriendRequest,
 }) => {
   const pendingAttacks = (attackLogs || []).filter((a) => !a.isAvenged);
   const pendingGifts = (supportGifts || []).filter((g) => !g.claimed);
@@ -351,6 +363,117 @@ export const WarLogModal: React.FC<WarLogModalProps> = ({
             gap: '20px',
           }}
         >
+
+          {/* ============= INCOMING FRIEND REQUESTS ============= */}
+          {friendRequests && friendRequests.length > 0 && (
+            <div
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                background: 'linear-gradient(135deg, rgba(8, 47, 73, 0.94) 0%, rgba(12, 26, 48, 0.98) 100%)',
+                border: '2.5px solid #38bdf8',
+                borderRadius: '22px',
+                padding: '20px 24px',
+                boxShadow: '0 8px 24px rgba(56, 189, 248, 0.3)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '14px',
+              }}
+            >
+              <div style={{ fontSize: '24px', fontWeight: '900', color: '#7dd3fc', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Users style={{ width: '28px', height: '28px', color: '#38bdf8' }} />
+                <span>طلبات الصداقة الواردة ({friendRequests.length})</span>
+              </div>
+              {friendRequests.map((req) => (
+                <div
+                  key={req.id || req.senderId}
+                  style={{
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    border: '1.5px solid rgba(56, 189, 248, 0.45)',
+                    borderRadius: '14px',
+                    padding: '14px 18px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '12px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div
+                      style={{
+                        width: '56px',
+                        height: '56px',
+                        borderRadius: '50%',
+                        border: '2px solid #38bdf8',
+                        background: '#0f172a',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {req.senderAvatar && (req.senderAvatar.startsWith('http') || req.senderAvatar.startsWith('/') || req.senderAvatar.startsWith('data:')) ? (
+                        <img
+                          src={req.senderAvatar}
+                          alt={req.senderName}
+                          referrerPolicy="no-referrer"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: '30px', lineHeight: 1 }}>{req.senderAvatar || '⚓'}</span>
+                      )}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '22px', fontWeight: '900', color: '#fef08a' }}>
+                        @{req.senderName}
+                      </div>
+                      <div style={{ fontSize: '18px', color: '#cbd5e1', fontWeight: '700' }}>
+                        أرسل لك طلب صداقة في ملوك الأعماق
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => onAcceptFriendRequest?.(req)}
+                      style={{
+                        background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
+                        border: '2px solid #86efac',
+                        color: '#ffffff',
+                        borderRadius: '12px',
+                        padding: '10px 22px',
+                        fontSize: '19px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                      }}
+                    >
+                      قبول ✅
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeclineFriendRequest?.(req)}
+                      style={{
+                        background: 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)',
+                        border: '2px solid #fca5a5',
+                        color: '#ffffff',
+                        borderRadius: '12px',
+                        padding: '10px 22px',
+                        fontSize: '19px',
+                        fontWeight: '900',
+                        cursor: 'pointer',
+                        fontFamily: 'inherit',
+                      }}
+                    >
+                      رفض ❌
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* ============= 1. ENEMY ATTACKS & REVENGE ============= */}
           {activeTab === 'attacks' && (

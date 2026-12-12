@@ -46,7 +46,11 @@ export interface ChatMessage {
 
 interface ChatViewProps {
   chatMessages: ChatMessage[];
-  sendChatMessage: (e: React.FormEvent) => void;
+  privateChatMessages?: ChatMessage[];
+  sendChatMessage: (
+    e: React.FormEvent,
+    options?: { channel?: 'general' | 'private'; recipientId?: string; recipientName?: string }
+  ) => void;
   chatInput: string;
   setChatInput: (val: string) => void;
   currentUser: any;
@@ -59,10 +63,17 @@ interface ChatViewProps {
   tribeId?: string | null;
   tribeName?: string;
   onOpenTribes?: () => void;
+  initialTab?: 'general' | 'private';
+  initialRecipientId?: string;
+  initialRecipientName?: string;
+  openNonce?: number;
+  unreadPrivateCount?: number;
+  onMarkPrivateRead?: () => void;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
   chatMessages,
+  privateChatMessages = [],
   sendChatMessage,
   chatInput,
   setChatInput,
@@ -72,9 +83,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
   isMuted = false,
   setIsMuted,
   showToast,
+  initialTab = 'general',
+  initialRecipientId = '',
+  initialRecipientName = '',
+  openNonce = 0,
+  unreadPrivateCount = 0,
+  onMarkPrivateRead,
 }) => {
   // 2 Top Tabs: العام | الخاص
-  const [activeTab, setActiveTab] = useState<'general' | 'private'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'private'>(initialTab);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showActionMenu, setShowActionMenu] = useState(false);
   const [internalMuted, setInternalMuted] = useState(isMuted);
@@ -84,7 +101,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [showMegaphoneModal, setShowMegaphoneModal] = useState(false);
   const [megaphoneText, setMegaphoneText] = useState('');
   const [showReportModal, setShowReportModal] = useState(false);
-  const [selectedWhisperPlayer, setSelectedWhisperPlayer] = useState<string>('');
+  const [selectedWhisperPlayerId, setSelectedWhisperPlayerId] = useState<string>(initialRecipientId);
+
+  const onMarkPrivateReadRef = useRef(onMarkPrivateRead);
+  onMarkPrivateReadRef.current = onMarkPrivateRead;
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+    if (initialTab === 'private' && initialRecipientId) {
+      const matched = realPrivateRecipients.find(
+        (r) => r.pid === initialRecipientId || r.altIds.includes(initialRecipientId)
+      );
+      setSelectedWhisperPlayerId(matched?.pid || initialRecipientId);
+    } else if (initialTab === 'general' && !initialRecipientId) {
+      setSelectedWhisperPlayerId('');
+    }
+  }, [initialTab, initialRecipientId, openNonce]);
+
+  useEffect(() => {
+    if (activeTab === 'private' && unreadPrivateCount > 0) {
+      onMarkPrivateReadRef.current?.();
+    }
+  }, [activeTab, unreadPrivateCount, privateChatMessages.length]);
 
   // Blocked users (in-memory session list)
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
@@ -175,14 +213,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return { level: fallbackLevel, isVip: !!fallbackVip };
     }
     if (!userId && !senderName) {
-      return { level: 3, isVip: false };
+      return { level: null as number | string | null, isVip: false };
     }
     const found = realPlayers?.find(p => 
       (userId && (p.userId === userId || p.id === userId)) || 
       (senderName && (p.username === senderName || p.displayName === senderName))
     );
     if (!found) {
-      return { level: fallbackLevel || 3, isVip: fallbackVip ?? false };
+      return { level: (fallbackLevel ?? null) as number | string | null, isVip: fallbackVip ?? false };
     }
     
     const lvl = found.shipTowerLevel || Math.min(99, Math.max(1, Math.floor(Math.sqrt((found.exp || 0) / 100)) + 1));
@@ -190,11 +228,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return { level: lvl, isVip };
   };
 
-  // Real Firestore messages only (no fake/reference messages)
-  const baseMessages = Array.isArray(chatMessages) ? chatMessages : [];
+  // Real players eligible for private messaging (excluding self, zero fake/test entries)
+  const myUid = String(currentUser?.uid || '').trim();
+  const realPrivateRecipients = React.useMemo(() => {
+    if (!Array.isArray(realPlayers)) return [];
+    const seen = new Set<string>();
+    return realPlayers
+      .map((p: any) => {
+        const rawId = String(p.id || '').trim();
+        const rawUserId = String(p.userId || '').trim();
+        const pid = (rawId && !rawId.startsWith('rival_')) ? rawId : (rawUserId || rawId);
+        const altIds = Array.from(new Set([pid, rawId, rawUserId].filter(Boolean)));
+        const name = String(p.username || p.displayName || (p.email ? String(p.email).split('@')[0] : '')).trim();
+        return { pid, altIds, name, raw: p };
+      })
+      .filter(({ pid, altIds, name }) => {
+        if (!pid || !name || (myUid && altIds.includes(myUid))) return false;
+        if (seen.has(pid)) return false;
+        seen.add(pid);
+        return true;
+      });
+  }, [realPlayers, myUid]);
+
+  const selectedWhisperRecipient =
+    realPrivateRecipients.find(
+      (r) => r.pid === selectedWhisperPlayerId || r.altIds.includes(selectedWhisperPlayerId)
+    ) || null;
+  const activeWhisperRecipientName =
+    selectedWhisperRecipient?.name || (selectedWhisperPlayerId === initialRecipientId ? initialRecipientName : '') || '';
+
+  // Real Supabase messages only (no fake/reference/default messages)
+  const baseGeneralMessages = Array.isArray(chatMessages) ? chatMessages : [];
+  const basePrivateMessages = Array.isArray(privateChatMessages) ? privateChatMessages : [];
 
   // Filter messages based on active tab
-  const filteredMessages = baseMessages.filter(msg => {
+  const filteredMessages = (activeTab === 'private' ? basePrivateMessages : baseGeneralMessages).filter(msg => {
     // Attack messages are never shown in chat per user request
     if (isAttackChatMessage(msg)) return false;
 
@@ -202,27 +270,42 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (blockedUsers.some(b => msg.sender.includes(b))) return false;
 
     if (activeTab === 'private') {
-      if (selectedWhisperPlayer) {
-        return (
-          msg.recipientName === selectedWhisperPlayer || 
-          msg.sender.includes(selectedWhisperPlayer) ||
-          msg.text.includes(`@${selectedWhisperPlayer}`) ||
-          msg.channel === 'private'
+      if (msg.channel !== 'private') return false;
+      if (selectedWhisperPlayerId) {
+        const candidateIds = new Set<string>([
+          selectedWhisperPlayerId,
+          ...(selectedWhisperRecipient?.altIds || []),
+        ]);
+        return Boolean(
+          (msg.userId && candidateIds.has(msg.userId)) ||
+          (msg.recipientId && candidateIds.has(msg.recipientId))
         );
       }
-      return msg.channel === 'private' || msg.recipientId || msg.text.startsWith('/w ') || msg.text.startsWith('خاص:');
+      return true;
     }
 
     return true; // General tab
   });
 
-  const recentSenders = Array.from(
-    new Set(
-      baseMessages
-        .filter(m => !isAttackChatMessage(m))
-        .map(m => m.sender.replace(/[👑🔱]/g, '').trim())
-    )
-  ).filter(Boolean);
+  const handleChatFormSubmit = (e: React.FormEvent) => {
+    if (activeTab === 'private') {
+      const resolvedRecipientId = selectedWhisperRecipient?.pid || selectedWhisperPlayerId;
+      if (!resolvedRecipientId) {
+        e.preventDefault();
+        if (showToast) {
+          showToast('يرجى اختيار قبطان حقيقي من القائمة لإرسال رسالة خاصة إليه', 'error');
+        }
+        return;
+      }
+      sendChatMessage(e, {
+        channel: 'private',
+        recipientId: resolvedRecipientId,
+        recipientName: activeWhisperRecipientName,
+      });
+      return;
+    }
+    sendChatMessage(e, { channel: 'general' });
+  };
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -374,6 +457,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 whiteSpace: 'nowrap',
                 textAlign: 'center',
                 transition: 'all 0.15s ease',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
                 background:
                   activeTab === 'private'
                     ? 'linear-gradient(180deg, #fde047 0%, #f59e0b 55%, #b45309 100%)'
@@ -389,7 +476,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     : 'inset 0 1px 0 rgba(147, 197, 253, 0.25)',
               }}
             >
-              الخاص
+              <span>الخاص</span>
+              {unreadPrivateCount > 0 && activeTab !== 'private' && (
+                <span
+                  style={{
+                    background: '#ef4444',
+                    color: '#ffffff',
+                    fontSize: '15px',
+                    fontWeight: '900',
+                    padding: '2px 8px',
+                    borderRadius: '9999px',
+                    border: '1.5px solid #fecaca',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {unreadPrivateCount}
+                </span>
+              )}
             </button>
 
           </div>
@@ -438,34 +541,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
               flexShrink: 0,
             }}
           >
-            <span>💬 المحادثات الخاصة والهمس المباشر بين القادة</span>
-            {realPlayers && realPlayers.length > 0 && (
-              <select
-                value={selectedWhisperPlayer}
-                onChange={(e) => setSelectedWhisperPlayer(e.target.value)}
-                style={{
-                  background: '#051b36',
-                  color: '#fde047',
-                  border: '1.5px solid #2b8be6',
-                  borderRadius: '8px',
-                  padding: '6px 14px',
-                  fontFamily: 'inherit',
-                  fontSize: '19px',
-                  fontWeight: '700',
-                }}
-              >
-                <option value="">جميع المحادثات الخاصة</option>
-                {realPlayers.slice(0, 15).map(p => {
-                  const playerName = p.username || p.displayName || (p.email ? String(p.email).split('@')[0] : '');
-                  if (!playerName) return null;
-                  return (
-                    <option key={p.userId || p.id} value={playerName}>
-                      همس مع: {playerName}
-                    </option>
-                  );
-                })}
-              </select>
-            )}
+            <span>💬 المحادثات الخاصة المباشرة بين القادة</span>
+            <select
+              value={selectedWhisperPlayerId}
+              onChange={(e) => setSelectedWhisperPlayerId(e.target.value)}
+              style={{
+                background: '#051b36',
+                color: '#fde047',
+                border: '1.5px solid #2b8be6',
+                borderRadius: '8px',
+                padding: '6px 14px',
+                fontFamily: 'inherit',
+                fontSize: '19px',
+                fontWeight: '700',
+                maxWidth: '280px',
+              }}
+            >
+              <option value="">
+                {realPrivateRecipients.length > 0
+                  ? 'جميع المحادثات الخاصة (اختر قبطاناً للمراسلة)'
+                  : 'لا يوجد لاعبون آخرون متاحون حالياً'}
+              </option>
+              {selectedWhisperPlayerId && !selectedWhisperRecipient && (
+                <option value={selectedWhisperPlayerId}>
+                  {activeWhisperRecipientName || 'قبطان'}
+                </option>
+              )}
+              {realPrivateRecipients.map(({ pid, name }) => (
+                <option key={pid} value={pid}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 
@@ -513,8 +620,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ) : (
             filteredMessages.map((msg, idx) => {
               const details = getPlayerDetails(msg.userId, msg.sender, msg.level, msg.vip);
-              const isMe = msg.isMe || (currentUser?.displayName && msg.sender.includes(currentUser.displayName));
+              const isMe = !!(msg.isMe || (myUid && (msg.userId === myUid || msg.senderId === myUid)));
               const avatarSrc = getAvatarForMessage(msg, idx);
+              const partnerId = isMe ? msg.recipientId : msg.userId;
+              const partnerObj = partnerId
+                ? realPrivateRecipients.find((r) => r.pid === partnerId)
+                : undefined;
+              const partnerName = partnerObj?.name || (isMe ? msg.recipientName : msg.sender) || '';
               const isSpecialAnnouncement =
                 msg.channel === 'broadcast' ||
                 msg.sender.includes('القوات') ||
@@ -587,39 +699,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       />
                     </div>
 
-                    {/* Level Badge Pill at Bottom Center */}
-                    <div
-                      style={{
-                        position: 'absolute',
-                        bottom: '-4px',
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        minWidth: '32px',
-                        height: '24px',
-                        padding: '0 7px',
-                        background: 'linear-gradient(180deg, #0b3366 0%, #04152e 100%)',
-                        border: isGoldCard ? '1.5px solid #facc15' : '1.5px solid #38bdf8',
-                        borderRadius: '9999px',
-                        boxShadow: '0 2px 6px rgba(0, 0, 0, 0.75)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        zIndex: 2,
-                      }}
-                      title={`المستوى ${details.level}`}
-                    >
-                      <span
+                    {/* Level Badge Pill at Bottom Center (only if real level is known) */}
+                    {details.level !== null && details.level !== undefined && (
+                      <div
                         style={{
-                          fontSize: '16px',
-                          fontWeight: '900',
-                          color: '#ffffff',
-                          lineHeight: 1,
-                          fontVariantNumeric: 'tabular-nums',
+                          position: 'absolute',
+                          bottom: '-4px',
+                          left: '50%',
+                          transform: 'translateX(-50%)',
+                          minWidth: '32px',
+                          height: '24px',
+                          padding: '0 7px',
+                          background: 'linear-gradient(180deg, #0b3366 0%, #04152e 100%)',
+                          border: isGoldCard ? '1.5px solid #facc15' : '1.5px solid #38bdf8',
+                          borderRadius: '9999px',
+                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.75)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          zIndex: 2,
                         }}
+                        title={`المستوى ${details.level}`}
                       >
-                        {details.level}
-                      </span>
-                    </div>
+                        <span
+                          style={{
+                            fontSize: '16px',
+                            fontWeight: '900',
+                            color: '#ffffff',
+                            lineHeight: 1,
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {details.level}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Right-Aligned Message Column (Sender Name + VIP, Body, Timestamp) */}
@@ -634,8 +748,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       gap: '3px',
                     }}
                   >
-                    {/* Sender Name + VIP Badge */}
-                    {msg.sender && (
+                    {/* Sender Name + VIP Badge + Private Partner */}
+                    {(msg.sender || (activeTab === 'private' && partnerName)) && (
                       <div
                         style={{
                           display: 'flex',
@@ -645,16 +759,40 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           flexWrap: 'wrap',
                         }}
                       >
-                        <span
-                          style={{
-                            fontSize: '23px',
-                            fontWeight: '900',
-                            color: (isGoldCard || details.isVip) ? '#facc15' : '#f8fafc',
-                            textShadow: '0 1px 2px rgba(0, 0, 0, 0.75)',
-                          }}
-                        >
-                          {msg.sender}
-                        </span>
+                        {msg.sender && (
+                          <span
+                            style={{
+                              fontSize: '23px',
+                              fontWeight: '900',
+                              color: (isGoldCard || details.isVip) ? '#facc15' : '#f8fafc',
+                              textShadow: '0 1px 2px rgba(0, 0, 0, 0.75)',
+                            }}
+                          >
+                            {msg.sender}
+                          </span>
+                        )}
+
+                        {activeTab === 'private' && partnerName && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (partnerId) setSelectedWhisperPlayerId(partnerId);
+                            }}
+                            style={{
+                              background: 'rgba(56, 189, 248, 0.16)',
+                              border: '1px solid rgba(56, 189, 248, 0.45)',
+                              color: '#bae6fd',
+                              fontSize: '15px',
+                              fontWeight: '800',
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              cursor: partnerId ? 'pointer' : 'default',
+                              fontFamily: 'inherit',
+                            }}
+                          >
+                            {isMe ? `إلى: ${partnerName}` : `من: ${partnerName}`}
+                          </button>
+                        )}
 
                         {(details.isVip || isSpecialAnnouncement) && (
                           <span
@@ -703,16 +841,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         marginTop: '1px',
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize: '17px',
-                          color: '#cbd5e1',
-                          fontWeight: '700',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {toArabicDigits(msg.time || '12:00')}
-                      </span>
+                      {msg.time && (
+                        <span
+                          style={{
+                            fontSize: '17px',
+                            color: '#cbd5e1',
+                            fontWeight: '700',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          {toArabicDigits(msg.time)}
+                        </span>
+                      )}
                       {msg.status === 'pending' && (
                         <span style={{ fontSize: '14px', color: '#fde047', fontWeight: '700' }}>
                           ⏳ جاري الإرسال...
@@ -960,7 +1100,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Center Input + Right Golden Send Form */}
           <form
             id="chat-form"
-            onSubmit={sendChatMessage}
+            onSubmit={handleChatFormSubmit}
             style={{
               flex: 1,
               minWidth: 0,
@@ -973,9 +1113,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="text"
               placeholder={
                 activeTab === 'private'
-                  ? selectedWhisperPlayer
-                    ? `همس إلى @${selectedWhisperPlayer}...`
-                    : 'اكتب رسالتك الخاصة ...'
+                  ? activeWhisperRecipientName
+                    ? `رسالة خاصة إلى @${activeWhisperRecipientName}...`
+                    : selectedWhisperPlayerId
+                    ? 'اكتب رسالتك الخاصة هنا...'
+                    : 'اختر قبطاناً من القائمة أعلاه للبدء في المحادثة الخاصة...'
                   : 'اكتب رسالتك هنا ...'
               }
               value={chatInput}
@@ -1005,7 +1147,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {/* Right: Tall Golden Send Button with Black Paper Airplane */}
             <button
               type="submit"
-              disabled={!chatInput.trim()}
+              disabled={!chatInput.trim() || (activeTab === 'private' && !selectedWhisperPlayerId)}
               title="إرسال"
               style={{
                 width: '76px',
@@ -1016,8 +1158,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                cursor: chatInput.trim() ? 'pointer' : 'not-allowed',
-                opacity: chatInput.trim() ? 1 : 0.85,
+                cursor: (chatInput.trim() && (activeTab !== 'private' || selectedWhisperPlayerId)) ? 'pointer' : 'not-allowed',
+                opacity: (chatInput.trim() && (activeTab !== 'private' || selectedWhisperPlayerId)) ? 1 : 0.85,
                 flexShrink: 0,
                 boxShadow: '0 0 14px rgba(250, 204, 21, 0.45), inset 0 1px 0 rgba(255,255,255,0.65)',
                 transition: 'all 0.15s ease',

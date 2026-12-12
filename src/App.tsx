@@ -710,6 +710,13 @@ export default function App() {
     setTribeName('');
     setTribes([]);
     setChatMessages([]);
+    setPrivateChatMessages([]);
+    setUnreadPrivateIds([]);
+    setChatInitialTab('general');
+    setChatInitialRecipientId('');
+    setChatInitialRecipientName('');
+    setSentFriendRequestIds([]);
+    setDismissedFriendRequestIds([]);
     setInspectedPlayer(null);
     setSelectedVisitedShip(null);
     setHarborSign(null);
@@ -815,6 +822,8 @@ export default function App() {
 
   const [incomingCombatFlash, setIncomingCombatFlash] = useState<boolean>(false);
   const [myAliasUids, setMyAliasUids] = useState<string[]>([]);
+  const myAliasUidsRef = useRef<string[]>([]);
+  myAliasUidsRef.current = myAliasUids;
   const uidAliasToCanonicalRef = useRef<Record<string, string>>({});
   const pendingAttackEffectsRef = useRef<Array<{
     type: 'ROCKET_SMALL' | 'ROCKET_MEDIUM' | 'ROCKET_LARGE' | 'ATOMIC_BOMB' | 'AD_BOMB';
@@ -1028,6 +1037,14 @@ export default function App() {
   // --- Real Multiplayer Friends & Tribe States ---
   const [friends, setFriends] = useState<string[]>([]);
   const [friendRequests, setFriendRequests] = useState<any[]>([]);
+  const [sentFriendRequestIds, setSentFriendRequestIds] = useState<string[]>([]);
+  const [dismissedFriendRequestIds, setDismissedFriendRequestIds] = useState<string[]>([]);
+  const [chatInitialTab, setChatInitialTab] = useState<'general' | 'private'>('general');
+  const [chatInitialRecipientId, setChatInitialRecipientId] = useState<string>('');
+  const [chatInitialRecipientName, setChatInitialRecipientName] = useState<string>('');
+  const [chatOpenNonce, setChatOpenNonce] = useState<number>(0);
+  const [unreadPrivateIds, setUnreadPrivateIds] = useState<string[]>([]);
+  const notifiedFriendReqIdsRef = useRef<Set<string>>(new Set());
   const [incomingTribeJoinRequests, setIncomingTribeJoinRequests] = useState<TribeJoinRequest[]>([]);
   const [outgoingTribeJoinRequests, setOutgoingTribeJoinRequests] = useState<TribeJoinRequest[]>([]);
   const [incomingTribeInvitations, setIncomingTribeInvitations] = useState<TribeInvitation[]>([]);
@@ -4622,6 +4639,7 @@ export default function App() {
   // --- Chat Messages ---
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [privateChatMessages, setPrivateChatMessages] = useState<ChatMessage[]>([]);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
   // --- Selection and Overlay states ---
@@ -6816,23 +6834,64 @@ export default function App() {
     if (!isLoggedIn || !currentUser) return;
 
     let isMounted = true;
+    const getMyUidSet = () => {
+      const uid = auth.currentUser?.uid || currentUser.uid || '';
+      return new Set<string>([uid, ...(myAliasUidsRef.current || [])].map((id) => String(id || '').trim()).filter(Boolean));
+    };
+
+    const buildPrivateChannel = (uidA: string, uidB: string): string => {
+      const sorted = [String(uidA || '').trim(), String(uidB || '').trim()].sort();
+      return `private_${sorted[0]}__${sorted[1]}`;
+    };
+
+    const parsePrivateChannel = (channel?: string | null): [string, string] | null => {
+      const raw = String(channel || '').trim();
+      if (!raw.startsWith('private_')) return null;
+      const body = raw.slice('private_'.length);
+      const parts = body.split('__').map((p) => p.trim()).filter(Boolean);
+      if (parts.length !== 2) return null;
+      return [parts[0], parts[1]];
+    };
+
+    const findRealPlayerName = (targetId?: string): string => {
+      const cleanId = String(targetId || '').trim();
+      if (!cleanId) return '';
+      const found = (realPlayersRef.current || []).find((p: any) => p.userId === cleanId || p.id === cleanId);
+      if (!found) return '';
+      return resolveRealUsername(found.username, found.displayName, extractEmailUsername(found.email)) || '';
+    };
+
     const mapRowToChatMessage = (row: any): ChatMessage => {
-      const currentUid = auth.currentUser?.uid || currentUser.uid || '';
-      const msgUserId = row.user_id || '';
+      const myUidSet = getMyUidSet();
+      const msgUserId = String(row.user_id || '').trim();
       const timeStr = row.created_at
         ? new Date(row.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
         : '';
+      const privateParticipants = parsePrivateChannel(row.channel);
+      const isPrivate = !!privateParticipants;
+      const isMe = !!msgUserId && myUidSet.has(msgUserId);
+      let recipientId: string | undefined;
+      let recipientName: string | undefined;
+      if (privateParticipants) {
+        const [p1, p2] = privateParticipants;
+        recipientId = myUidSet.has(p1) ? p2 : p1;
+        recipientName = findRealPlayerName(recipientId) || undefined;
+      }
+      const resolvedSender = resolveRealUsername(row.user_name) || findRealPlayerName(msgUserId) || '';
       return {
         id: String(row.id),
-        sender: resolveRealUsername(row.user_name) || 'قبطان',
+        sender: resolvedSender || (isPrivate ? '' : 'قبطان'),
         senderId: msgUserId,
         avatar: row.user_avatar || '⚓',
         text: row.message || '',
         time: timeStr,
         userId: msgUserId,
         createdAt: row.created_at || '',
+        channel: isPrivate ? 'private' : 'general',
+        recipientId,
+        recipientName,
         status: 'sent',
-        isMe: !!currentUid && msgUserId === currentUid
+        isMe
       };
     };
 
@@ -6848,12 +6907,30 @@ export default function App() {
 
     const fetchChats = async () => {
       try {
-        const { data, error } = await supabase
-          .from('chats')
-          .select('*')
-          .or('channel.eq.global,channel.is.null')
-          .order('created_at', { ascending: false })
-          .limit(50);
+        const myUidSet = getMyUidSet();
+        const myIdList = Array.from(myUidSet);
+        const privateFilter = myIdList
+          .map((id) => `channel.like.private_%${id}%`)
+          .join(',');
+
+        const [globalRes, privateRes] = await Promise.all([
+          supabase
+            .from('chats')
+            .select('*')
+            .or('channel.eq.global,channel.is.null')
+            .order('created_at', { ascending: false })
+            .limit(50),
+          privateFilter
+            ? supabase
+                .from('chats')
+                .select('*')
+                .or(privateFilter)
+                .order('created_at', { ascending: false })
+                .limit(100)
+            : Promise.resolve({ data: [], error: null } as any),
+        ]);
+
+        const { data, error } = globalRes;
 
         if (error) {
           if (isTransientNetworkError(error)) {
@@ -6879,6 +6956,23 @@ export default function App() {
               .filter((m) => !isAttackChatMessage(m.sender, m.text))
           )
         );
+
+        if (!privateRes.error && Array.isArray(privateRes.data)) {
+          const validPrivateRows = privateRes.data.filter((row: any) => {
+            const participants = parsePrivateChannel(row.channel);
+            if (!participants) return false;
+            return myUidSet.has(participants[0]) || myUidSet.has(participants[1]);
+          });
+          setPrivateChatMessages(
+            sortChatsChronologically(
+              validPrivateRows
+                .map(mapRowToChatMessage)
+                .filter((m: ChatMessage) => !isAttackChatMessage(m.sender, m.text))
+            )
+          );
+        } else if (privateRes.error && !isTransientNetworkError(privateRes.error)) {
+          console.error('[Supabase Private Chat Fetch Error]:', privateRes.error);
+        }
       } catch (err) {
         if (isTransientNetworkError(err)) {
           console.warn('[Supabase Chat Fetch Network Warning]:', err);
@@ -6905,10 +6999,39 @@ export default function App() {
           const deletedId = oldRow?.id ? String(oldRow.id) : '';
           if (deletedId) {
             setChatMessages(prev => prev.filter(m => m.id !== deletedId));
+            setPrivateChatMessages(prev => prev.filter(m => m.id !== deletedId));
           }
           return;
         }
         if (!newRow) return;
+
+        const privateParticipants = parsePrivateChannel(newRow.channel);
+        if (privateParticipants) {
+          const myUidSet = getMyUidSet();
+          if (!myUidSet.has(privateParticipants[0]) && !myUidSet.has(privateParticipants[1])) {
+            return;
+          }
+          const mappedPrivate = mapRowToChatMessage(newRow);
+          if (isAttackChatMessage(mappedPrivate.sender, mappedPrivate.text)) return;
+          if (eventType === 'INSERT' && !mappedPrivate.isMe) {
+            setUnreadPrivateIds((prev) => (prev.includes(mappedPrivate.id) ? prev : [...prev, mappedPrivate.id]));
+            showToast(
+              `💬 رسالة خاصة جديدة${mappedPrivate.sender ? ` من @${mappedPrivate.sender}` : ''}`,
+              'info'
+            );
+          }
+          setPrivateChatMessages(prev => {
+            const idx = prev.findIndex(m => m.id === mappedPrivate.id);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = mappedPrivate;
+              return sortChatsChronologically(next);
+            }
+            return sortChatsChronologically([...prev, mappedPrivate]);
+          });
+          return;
+        }
+
         if (newRow.channel && newRow.channel !== 'global') return;
         const mapped = mapRowToChatMessage(newRow);
         if (isAttackChatMessage(mapped.sender, mapped.text)) return;
@@ -9111,29 +9234,64 @@ export default function App() {
     if (!isLoggedIn || !currentUser) return;
 
     const processFriendRequests = async (allEvents: Record<string, any>[]) => {
+      const myUidSet = new Set(
+        [currentUser.uid, ...(myAliasUidsRef.current || [])]
+          .map((id) => String(id || '').trim())
+          .filter(Boolean)
+      );
+      const cleanMyEmail = String(currentUser.email || '').toLowerCase().trim();
       const incoming: any[] = [];
+      const seenSenderIds = new Set<string>();
+
       for (const ev of allEvents) {
         if (ev.type !== 'FRIEND_REQUEST') continue;
-        const senderId = ev.attackerId || ev.payload?.senderId || '';
-        const receiverId = ev.defenderId || ev.payload?.receiverId || '';
+        const senderId = String(ev.attackerId || ev.payload?.senderId || '').trim();
+        const receiverId = String(ev.defenderId || ev.payload?.receiverId || '').trim();
+        const targetEmail = String(ev.payload?.targetEmail || '').toLowerCase().trim();
         const status = ev.status || 'PENDING';
 
-        if (receiverId === currentUser.uid && status === 'PENDING') {
+        const isForMe =
+          (receiverId && myUidSet.has(receiverId)) ||
+          Boolean(cleanMyEmail && targetEmail && targetEmail === cleanMyEmail);
+        const isSentByMe = senderId && myUidSet.has(senderId);
+
+        if (isForMe && status === 'PENDING') {
+          if (senderId && seenSenderIds.has(senderId)) continue;
+          if (senderId) seenSenderIds.add(senderId);
+          const resolvedSenderName =
+            resolveRealUsername(
+              ev.attackerName,
+              ev.payload?.senderName,
+              realPlayersRef.current.find((p: any) => p.id === senderId || p.userId === senderId)?.username
+            ) || 'قبطان';
           incoming.push({
             id: ev.id,
             senderId,
-            senderName: ev.attackerName || ev.payload?.senderName || '',
+            senderName: resolvedSenderName,
             senderAvatar: ev.attackerAvatar || ev.payload?.senderAvatar || '⚓',
             receiverId,
             status,
             createdAt: ev.createdAt || new Date().toISOString(),
           });
-        } else if (senderId === currentUser.uid && status === 'ACCEPTED') {
+        } else if (isSentByMe && status === 'ACCEPTED') {
           const newFriendId = receiverId;
           if (newFriendId && !friendsRef.current.includes(newFriendId)) {
             const updated = Array.from(new Set([...friendsRef.current, newFriendId]));
             friendsRef.current = updated;
             setFriends(prev => (prev.includes(newFriendId) ? prev : Array.from(new Set([...prev, newFriendId]))));
+            setSentFriendRequestIds(prev => prev.filter(id => id !== newFriendId));
+            const acceptedName =
+              resolveRealUsername(
+                ev.payload?.receiverName,
+                ev.payload?.targetName,
+                realPlayersRef.current.find((p: any) => p.id === newFriendId || p.userId === newFriendId)?.username
+              ) || '';
+            showToast(
+              acceptedName
+                ? `🎉 قبل القبطان @${acceptedName} طلب صداقتك! أصبحتما أصدقاء الآن.`
+                : '🎉 تم قبول طلب صداقتك!',
+              'success'
+            );
             try {
               await runSerializedUserDocOp(currentUser.uid, () =>
                 upsertUserDoc(currentUser.uid, { friends: updated })
@@ -9145,11 +9303,19 @@ export default function App() {
           deleteHarborEvent(ev.id).catch((err) => console.error('[Supabase Delete FriendEvent Error]:', err));
         }
       }
+
+      for (const reqItem of incoming) {
+        if (reqItem.id && !notifiedFriendReqIdsRef.current.has(reqItem.id)) {
+          notifiedFriendReqIdsRef.current.add(reqItem.id);
+          showToast(`👥 وصلك طلب صداقة من القبطان @${reqItem.senderName}!`, 'info');
+        }
+      }
+
       setFriendRequests(prev => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
     };
 
     const loadFriendEvents = () => {
-      listHarborEventsByTypes(['FRIEND_REQUEST'], 60)
+      listHarborEventsByTypes(['FRIEND_REQUEST'], 200)
         .then((rows) => void processFriendRequests(rows))
         .catch((err) => {
           if (isTransientNetworkError(err)) {
@@ -13031,38 +13197,103 @@ export default function App() {
   };
 
   // --- Real Multiplayer Friend Handlers ---
+  const openPrivateChatWithPlayer = useCallback((targetPlayer: any) => {
+    const targetId = getTargetDefenderId(targetPlayer);
+    const activeUid = auth.currentUser?.uid || currentUser?.uid || '';
+    if (!targetId) {
+      showToast('تعذر تحديد حساب هذا القبطان للمراسلة الخاصة.', 'error');
+      return;
+    }
+    const myUidSet = new Set(
+      [activeUid, ...(myAliasUidsRef.current || [])].map((id) => String(id || '').trim()).filter(Boolean)
+    );
+    if (myUidSet.has(targetId)) {
+      showToast('لا يمكنك إرسال رسالة خاصة إلى نفسك.', 'error');
+      return;
+    }
+    const targetName =
+      resolveRealUsername(
+        targetPlayer?.username,
+        targetPlayer?.displayName,
+        extractEmailUsername(targetPlayer?.email)
+      ) || 'قبطان';
+    setInspectedPlayerShipVisit(false);
+    setInspectedPlayer(null);
+    setChatInitialTab('private');
+    setChatInitialRecipientId(targetId);
+    setChatInitialRecipientName(targetName);
+    setChatOpenNonce((n) => n + 1);
+    setActiveTab('chat');
+  }, [currentUser?.uid, showToast]);
+
+  const handleMarkPrivateRead = useCallback(() => {
+    setUnreadPrivateIds((prev) => (prev.length === 0 ? prev : []));
+  }, []);
+
   const handleSendFriendRequest = async (targetPlayer: any) => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) {
+    const activeAuthUser = auth.currentUser;
+    if (!activeAuthUser) {
       showToast('يجب تسجيل الدخول لإرسال طلب صداقة', 'error');
       return;
     }
     const targetId = getTargetDefenderId(targetPlayer);
-    if (!targetId || targetId === currentUser.uid) return;
+    const targetCandidateIds = Array.from(
+      new Set([targetId, targetPlayer?.id, targetPlayer?.userId].map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    const myUidSet = new Set(
+      [activeAuthUser.uid, ...(myAliasUidsRef.current || [])].map((id) => String(id || '').trim()).filter(Boolean)
+    );
+    if (!targetId || myUidSet.has(targetId)) return;
+
+    const targetEmail = String(targetPlayer?.email || '').toLowerCase().trim();
+    const targetName = resolveRealUsername(targetPlayer?.username, targetPlayer?.displayName) || 'قبطان';
 
     try {
-      if (friends.includes(targetId)) {
-        showToast(`القبطان @${targetPlayer.username} صديقك بالفعل! 🌟`, 'success');
+      if (targetCandidateIds.some((id) => friendsRef.current.includes(id) || friends.includes(id))) {
+        showToast(`القبطان @${targetName} صديقك بالفعل! 🌟`, 'success');
+        return;
+      }
+
+      const incomingFromTarget = friendRequests.find(
+        (r) => targetCandidateIds.includes(String(r.senderId || '').trim())
+      );
+      if (incomingFromTarget) {
+        await handleAcceptFriendRequest(incomingFromTarget);
+        return;
+      }
+
+      const existingDefenderEvents = await listHarborEventsByDefender(targetCandidateIds, 40).catch(() => []);
+      const alreadyPending = existingDefenderEvents.some(
+        (ev: any) =>
+          ev.type === 'FRIEND_REQUEST' &&
+          (ev.status || 'PENDING') === 'PENDING' &&
+          myUidSet.has(String(ev.attackerId || ev.payload?.senderId || '').trim())
+      );
+      if (alreadyPending) {
+        setSentFriendRequestIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
+        showToast(`⏳ تم إرسال طلب الصداقة إلى @${targetName} مسبقاً وبانتظار موافقته!`, 'info');
         return;
       }
 
       await insertHarborEvent({
         type: 'FRIEND_REQUEST',
-        attackerId: currentUser.uid,
+        attackerId: activeAuthUser.uid,
         attackerName: getEffectiveUsername(),
         attackerAvatar: avatar || '⚓',
         defenderId: targetId,
         payload: {
-          senderId: currentUser.uid,
+          senderId: activeAuthUser.uid,
           senderName: getEffectiveUsername(),
           senderAvatar: avatar || '⚓',
           receiverId: targetId,
-          targetName: targetPlayer.username || '',
+          targetName,
+          ...(targetEmail ? { targetEmail } : {}),
         },
         status: 'PENDING',
       });
 
-      showToast(`✉️ تم إرسال طلب الصداقة إلى القبطان @${targetPlayer.username} بنجاح!`, 'success');
+      setSentFriendRequestIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
+      showToast(`✉️ تم إرسال طلب الصداقة إلى القبطان @${targetName} بنجاح!`, 'success');
     } catch (err: any) {
       console.error("Error sending friend request:", err);
       showToast("تعذر إرسال طلب الصداقة: " + (err.message || 'خطأ غير متوقع'), "error");
@@ -13070,17 +13301,19 @@ export default function App() {
   };
 
   const handleAcceptFriendRequest = async (req: any) => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) return;
+    const activeAuthUser = auth.currentUser;
+    if (!activeAuthUser) return;
 
     try {
-      const updatedMyFriends = Array.from(new Set([...friends, req.senderId]));
+      const updatedMyFriends = Array.from(new Set([...friendsRef.current, req.senderId].filter(Boolean)));
+      friendsRef.current = updatedMyFriends;
       setFriends(updatedMyFriends);
       setFriendRequests(prev => prev.filter(r => r.id !== req.id && r.senderId !== req.senderId));
+      setDismissedFriendRequestIds(prev => prev.filter(id => id !== req.id));
 
       // 1. Update own user document in Supabase
-      await runSerializedUserDocOp(currentUser.uid, () =>
-        upsertUserDoc(currentUser.uid, {
+      await runSerializedUserDocOp(activeAuthUser.uid, () =>
+        upsertUserDoc(activeAuthUser.uid, {
           friends: updatedMyFriends
         })
       );
@@ -13088,7 +13321,13 @@ export default function App() {
       // 2. Mark friend request as ACCEPTED in Supabase harbor_events
       if (req.id) {
         await updateHarborEvent(req.id, {
-          status: 'ACCEPTED'
+          status: 'ACCEPTED',
+          payload: {
+            senderId: req.senderId,
+            senderName: req.senderName || '',
+            receiverId: req.receiverId || activeAuthUser.uid,
+            receiverName: getEffectiveUsername(),
+          }
         });
       }
 
@@ -13100,11 +13339,12 @@ export default function App() {
   };
 
   const handleDeclineFriendRequest = async (req: any) => {
-    const currentUser = auth.currentUser;
-    if (!currentUser) return;
+    const activeAuthUser = auth.currentUser;
+    if (!activeAuthUser) return;
 
     try {
       setFriendRequests(prev => prev.filter(r => r.id !== req.id && r.senderId !== req.senderId));
+      setDismissedFriendRequestIds(prev => prev.filter(id => id !== req.id));
       if (req.id) {
         await deleteHarborEvent(req.id);
       }
@@ -13200,8 +13440,11 @@ export default function App() {
     showToast(`🎉 تهانينا! حصلت على ${rGold.toLocaleString()} 🪙 ذهب و ${rGems.toLocaleString()} 💎 جواهر.`, 'success');
   };
 
-  // --- Send Chat Message ---
-  const sendChatMessage = async (e: React.FormEvent) => {
+  // --- Send Chat Message (Global or Private 1-to-1) ---
+  const sendChatMessage = async (
+    e: React.FormEvent,
+    options?: { channel?: 'general' | 'private'; recipientId?: string; recipientName?: string }
+  ) => {
     e.preventDefault();
     const msgText = chatInput.trim().slice(0, 1000);
     if (!msgText) return;
@@ -13209,8 +13452,24 @@ export default function App() {
     const authUser = auth.currentUser;
     const activeUid = authUser?.uid || '';
     if (!activeUid) {
-      showToast('يجب تسجيل الدخول بحساب فعّال لإرسال رسائل في الدردشة العالمية', 'error');
+      showToast('يجب تسجيل الدخول بحساب فعّال لإرسال الرسائل', 'error');
       return;
+    }
+
+    const isPrivate = options?.channel === 'private';
+    const recipientId = String(options?.recipientId || '').trim();
+    const recipientName = String(options?.recipientName || '').trim();
+
+    if (isPrivate) {
+      if (!recipientId) {
+        showToast('يرجى اختيار قبطان حقيقي لإرسال رسالة خاصة إليه', 'error');
+        return;
+      }
+      const myUidSet = new Set([activeUid, ...(myAliasUidsRef.current || [])].map((id) => String(id || '').trim()).filter(Boolean));
+      if (myUidSet.has(recipientId)) {
+        showToast('لا يمكنك إرسال رسالة خاصة إلى نفسك', 'error');
+        return;
+      }
     }
 
     const now = new Date();
@@ -13219,38 +13478,47 @@ export default function App() {
 
     // 1. Optimistic instant UI update: display message right away for sender with pending status
     const tempId = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-    const myDisplayName = String(getEffectiveUsername() || 'قبطان').slice(0, 64);
+    const myDisplayName = String(getEffectiveUsername() || '').slice(0, 64);
     const rawAvatar = String(avatar || '⚓');
     const safeAvatarForDb = rawAvatar.length <= 500 ? rawAvatar : '⚓';
 
     const optimisticMsg: ChatMessage = {
       id: tempId,
-      sender: myDisplayName,
+      sender: myDisplayName || 'قبطان',
       senderId: activeUid,
       avatar: rawAvatar,
       text: msgText,
       time: timeStr,
       userId: activeUid,
       createdAt: createdAtIso,
+      channel: isPrivate ? 'private' : 'general',
+      recipientId: isPrivate ? recipientId : undefined,
+      recipientName: isPrivate ? (recipientName || undefined) : undefined,
       isMe: true,
       status: 'pending'
     };
-    setChatMessages(prev => [...prev, optimisticMsg]);
+
+    const targetSetter = isPrivate ? setPrivateChatMessages : setChatMessages;
+    targetSetter(prev => [...prev, optimisticMsg]);
     setChatInput('');
+
+    const dbChannel = isPrivate
+      ? `private_${[activeUid, recipientId].sort().join('__')}`
+      : 'global';
 
     // 2. Persist directly to Supabase 'chats' table
     try {
       const data = await insertChatMessage({
         userId: activeUid,
-        userName: myDisplayName,
+        userName: myDisplayName || 'قبطان',
         userAvatar: safeAvatarForDb,
         message: msgText,
-        channel: 'global',
+        channel: dbChannel,
         createdAt: createdAtIso
       });
 
       const realId = data?.id ? String(data.id) : ('msg_' + Date.now());
-      setChatMessages(prev => {
+      targetSetter(prev => {
         const alreadyHasRealDoc = prev.some(m => m.id === realId);
         return alreadyHasRealDoc
           ? prev.filter(m => m.id !== tempId).map(m => (m.id === realId ? { ...m, status: 'sent' as const } : m))
@@ -13261,7 +13529,7 @@ export default function App() {
       const readableError = err?.message || 'تعذر الاتصال بقاعدة بيانات Supabase';
 
       // Keep the message visible with a clear failed badge — never hide it silently
-      setChatMessages(prev =>
+      targetSetter(prev =>
         prev.map(m =>
           m.id === tempId
             ? { ...m, status: 'failed', errorMsg: readableError }
@@ -15015,10 +15283,10 @@ export default function App() {
                 </div>
 
                 <div style={{
-                  width: '238px',
-                  height: '238px',
-                  minWidth: '238px',
-                  minHeight: '238px',
+                  width: '231px',
+                  height: '231px',
+                  minWidth: '231px',
+                  minHeight: '231px',
                   flexShrink: 0,
                   position: 'relative',
                   filter: portDestroyed
@@ -15035,8 +15303,8 @@ export default function App() {
                     key={`beach-fish-house-img-${fishStorageLevel}`}
                     src={getFishHouseImageUrl(fishStorageLevel)} 
                     alt={`بيت السمك - مستوى ${fishStorageLevel}`}
-                    width={238}
-                    height={238}
+                    width={231}
+                    height={231}
                     decoding="async"
                     loading="eager"
                     style={{
@@ -17354,6 +17622,7 @@ export default function App() {
       {activeTab === 'chat' && (
         <ChatView
           chatMessages={chatMessages}
+          privateChatMessages={privateChatMessages}
           sendChatMessage={sendChatMessage}
           chatInput={chatInput}
           setChatInput={setChatInput}
@@ -17367,6 +17636,12 @@ export default function App() {
           tribeId={tribeId}
           tribeName={tribeName}
           onOpenTribes={() => setActiveTab('tribes')}
+          initialTab={chatInitialTab}
+          initialRecipientId={chatInitialRecipientId}
+          initialRecipientName={chatInitialRecipientName}
+          openNonce={chatOpenNonce}
+          unreadPrivateCount={unreadPrivateIds.length}
+          onMarkPrivateRead={handleMarkPrivateRead}
         />
       )}
 
@@ -18028,16 +18303,7 @@ export default function App() {
                 </button>
 
                 <button 
-                  onClick={async () => {
-                    const text = prompt(`💬 اكتب رسالتك السريعة لتبثها باسم القبطان @${username} إلى القبطان @${inspectedPlayer.username}:`);
-                    if (!text || !text.trim()) return;
-                    try {
-                      await sendSecureChatMessage(username, avatar, `@${inspectedPlayer.username} ${text}`);
-                      showToast(`🎉 تم بث رسالتك بنجاح في الجزيرة!`, 'success');
-                    } catch (e) {
-                      console.error("Error messaging player:", e);
-                    }
-                  }}
+                  onClick={() => openPrivateChatWithPlayer(inspectedPlayer)}
                   style={{
                     background: 'linear-gradient(to bottom, #7c3aed, #6d28d9)',
                     border: '2px solid #a78bfa',
@@ -18057,28 +18323,72 @@ export default function App() {
                   <span style={{ fontSize: '32px' }}>💬</span> رسالة
                 </button>
 
-                <button 
-                  onClick={() => {
-                    void handleSendFriendRequest(inspectedPlayer);
-                  }}
-                  style={{
-                    background: 'linear-gradient(to bottom, #059669, #047857)',
-                    border: '2px solid #34d399',
-                    borderRadius: '16px',
-                    padding: '18px 16px',
-                    color: '#fff',
-                    fontWeight: '900',
-                    fontSize: '22px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '10px',
-                    boxShadow: '0 4px 12px rgba(5, 150, 105, 0.45)'
-                  }}
-                >
-                  <span style={{ fontSize: '32px' }}>➕</span> إضافة صديق
-                </button>
+                {(() => {
+                  const cardTargetId = getTargetDefenderId(inspectedPlayer);
+                  const cardCandidateIds = Array.from(
+                    new Set(
+                      [cardTargetId, inspectedPlayer?.id, inspectedPlayer?.userId]
+                        .map((v) => String(v || '').trim())
+                        .filter(Boolean)
+                    )
+                  );
+                  const isAlreadyFriend = cardCandidateIds.some((id) => friends.includes(id));
+                  const incomingFromCard =
+                    friendRequests.find((r) => cardCandidateIds.includes(String(r.senderId || '').trim())) || null;
+                  const isAlreadySent = cardCandidateIds.some((id) => sentFriendRequestIds.includes(id));
+                  return (
+                    <button 
+                      onClick={() => {
+                        if (incomingFromCard) {
+                          void handleAcceptFriendRequest(incomingFromCard);
+                        } else {
+                          void handleSendFriendRequest(inspectedPlayer);
+                        }
+                      }}
+                      style={{
+                        background: isAlreadyFriend
+                          ? 'linear-gradient(to bottom, #0284c7, #0369a1)'
+                          : isAlreadySent
+                          ? 'linear-gradient(to bottom, #b45309, #92400e)'
+                          : 'linear-gradient(to bottom, #059669, #047857)',
+                        border: isAlreadyFriend
+                          ? '2px solid #38bdf8'
+                          : isAlreadySent
+                          ? '2px solid #fbbf24'
+                          : '2px solid #34d399',
+                        borderRadius: '16px',
+                        padding: '18px 16px',
+                        color: '#fff',
+                        fontWeight: '900',
+                        fontSize: '22px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '10px',
+                        boxShadow: '0 4px 12px rgba(5, 150, 105, 0.45)'
+                      }}
+                    >
+                      {isAlreadyFriend ? (
+                        <>
+                          <span style={{ fontSize: '28px' }}>🌟</span> صديقك بالفعل
+                        </>
+                      ) : incomingFromCard ? (
+                        <>
+                          <span style={{ fontSize: '28px' }}>✅</span> قبول طلب الصداقة
+                        </>
+                      ) : isAlreadySent ? (
+                        <>
+                          <span style={{ fontSize: '28px' }}>⏳</span> تم إرسال الطلب
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ fontSize: '32px' }}>➕</span> إضافة صديق
+                        </>
+                      )}
+                    </button>
+                  );
+                })()}
               </div>
 
               {/* Alliance Section */}
@@ -18179,170 +18489,225 @@ export default function App() {
 
           {/* Glowing Top Floating Header */}
           <div style={{
-            background: 'linear-gradient(to bottom, rgba(20, 14, 8, 0.96), rgba(12, 8, 5, 0.92))',
-            borderBottom: '2.5px solid #ca8a04',
-            padding: '12px 18px',
+            background: 'linear-gradient(to bottom, rgba(18, 12, 7, 0.98), rgba(10, 7, 4, 0.95))',
+            borderBottom: '3px solid #ca8a04',
+            padding: '18px 24px',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px',
+            flexDirection: 'column',
+            gap: '14px',
+            width: '100%',
+            boxSizing: 'border-box',
             zIndex: 30,
-            boxShadow: '0 8px 30px rgba(0,0,0,0.6)'
+            boxShadow: '0 10px 34px rgba(0,0,0,0.75)'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '50%',
-                border: '2px solid #facc15',
-                background: '#0a0604',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '24px',
-                boxShadow: '0 0 12px rgba(250, 204, 21, 0.4)',
-                overflow: 'hidden'
-              }}>
-                {renderInlineAvatar(inspectedPlayer.avatar, 46)}
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '15px', fontWeight: '900', color: '#facc15' }}>
-                    ميناء القبطان @{inspectedPlayer.username}
-                  </span>
-                  <span style={{
-                    fontSize: '10px',
-                    fontWeight: 'bold',
-                    background: inspectedPlayer.portDestroyed ? 'rgba(239, 68, 68, 0.2)' : 'rgba(34, 197, 94, 0.2)',
-                    color: inspectedPlayer.portDestroyed ? '#ef4444' : '#22c55e',
-                    border: inspectedPlayer.portDestroyed ? '1px solid #ef4444' : '1px solid #22c55e',
-                    padding: '2px 8px',
-                    borderRadius: '12px'
-                  }}>
-                    {inspectedPlayer.portDestroyed
-                      ? '🔥 الميناء متضرر'
-                      : ((inspectedPlayer.blackDeathHits || 0) > 0
-                        ? `🛡️ ميناء سليم (💣 ${inspectedPlayer.blackDeathHits}/3)`
-                        : '🛡️ ميناء سليم')}
-                  </span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap', width: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: 0 }}>
+                <div style={{
+                  width: '78px',
+                  height: '78px',
+                  borderRadius: '50%',
+                  border: '3px solid #facc15',
+                  background: '#0a0604',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '42px',
+                  boxShadow: '0 0 16px rgba(250, 204, 21, 0.5)',
+                  overflow: 'hidden',
+                  flexShrink: 0
+                }}>
+                  {renderInlineAvatar(inspectedPlayer.avatar, 78)}
                 </div>
-                <div style={{ fontSize: '12px', color: '#cbd5e1', marginTop: '4px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span>🏴‍☠️ {inspectedPlayer.pirateClass || 'صياد البحار'}</span>
-                  <span>🌐 {inspectedPlayer.server || 'سيرفر الأسطورة 1'}</span>
-                  {(inspectedPlayer.tribeName || inspectedPlayer.tribeId) && (
-                    <div style={{ position: 'relative', display: 'inline-block' }}>
-                      <button
-                        type="button"
-                        onClick={() => setVisitedTribeDropdownOpen((prev) => !prev)}
-                        style={{
-                          background: 'linear-gradient(180deg, #4b3312 0%, #241707 100%)',
-                          border: '2px solid #facc15',
-                          color: '#fef08a',
-                          borderRadius: '10px',
-                          padding: '5px 14px',
-                          fontSize: '15px',
-                          fontWeight: '900',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          boxShadow: '0 4px 12px rgba(0,0,0,0.6)',
-                        }}
-                      >
-                        <span>🚩 {inspectedPlayer.tribeName || 'قبيلة اللاعب'}</span>
-                        <span>▾</span>
-                      </button>
-
-                      {visitedTribeDropdownOpen && (
-                        <div
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '30px', fontWeight: '900', color: '#facc15', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>
+                      ميناء القبطان @{inspectedPlayer.username}
+                    </span>
+                    <span style={{
+                      fontSize: '20px',
+                      fontWeight: '900',
+                      background: inspectedPlayer.portDestroyed ? 'rgba(239, 68, 68, 0.28)' : 'rgba(34, 197, 94, 0.25)',
+                      color: inspectedPlayer.portDestroyed ? '#fca5a5' : '#4ade80',
+                      border: inspectedPlayer.portDestroyed ? '2px solid #ef4444' : '2px solid #22c55e',
+                      padding: '4px 14px',
+                      borderRadius: '14px',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      {inspectedPlayer.portDestroyed
+                        ? '🔥 الميناء متضرر'
+                        : ((inspectedPlayer.blackDeathHits || 0) > 0
+                          ? `🛡️ ميناء سليم (💣 ${inspectedPlayer.blackDeathHits}/3)`
+                          : '🛡️ ميناء سليم')}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '23px', fontWeight: '800', color: '#e2e8f0', marginTop: '8px', display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span>🏴‍☠️ {inspectedPlayer.pirateClass || 'صياد البحار'}</span>
+                    <span>🌐 {inspectedPlayer.server || 'سيرفر الأسطورة 1'}</span>
+                    {(inspectedPlayer.tribeName || inspectedPlayer.tribeId) && (
+                      <div style={{ position: 'relative', display: 'inline-block' }}>
+                        <button
+                          type="button"
+                          onClick={() => setVisitedTribeDropdownOpen((prev) => !prev)}
                           style={{
-                            position: 'absolute',
-                            top: '100%',
-                            right: 0,
-                            marginTop: '8px',
-                            minWidth: '205px',
-                            borderRadius: '12px',
+                            background: 'linear-gradient(180deg, #4b3312 0%, #241707 100%)',
                             border: '2px solid #facc15',
-                            background: 'linear-gradient(180deg, #1f2736 0%, #0e1420 100%)',
-                            boxShadow: '0 14px 32px rgba(0,0,0,0.9)',
-                            zIndex: 80,
-                            overflow: 'hidden',
-                            display: 'flex',
-                            flexDirection: 'column',
+                            color: '#fef08a',
+                            borderRadius: '12px',
+                            padding: '6px 16px',
+                            fontSize: '23px',
+                            fontWeight: '900',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.6)',
                           }}
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVisitedTribeDropdownOpen(false);
-                              void handleSendFriendRequest(inspectedPlayer);
-                            }}
+                          <span>🚩 {inspectedPlayer.tribeName || 'قبيلة اللاعب'}</span>
+                          <span>▾</span>
+                        </button>
+
+                        {visitedTribeDropdownOpen && (
+                          <div
                             style={{
-                              background: 'transparent',
-                              border: 'none',
-                              borderBottom: '1.5px solid rgba(250, 204, 21, 0.3)',
-                              color: '#ffffff',
-                              padding: '13px 16px',
-                              fontSize: '16px',
-                              fontWeight: '900',
-                              textAlign: 'right',
-                              cursor: 'pointer',
+                              position: 'absolute',
+                              top: '100%',
+                              right: 0,
+                              marginTop: '10px',
+                              minWidth: '270px',
+                              borderRadius: '14px',
+                              border: '2.5px solid #facc15',
+                              background: 'linear-gradient(180deg, #1f2736 0%, #0e1420 100%)',
+                              boxShadow: '0 14px 32px rgba(0,0,0,0.9)',
+                              zIndex: 80,
+                              overflow: 'hidden',
+                              display: 'flex',
+                              flexDirection: 'column',
                             }}
                           >
-                            ➕ إضافة صديق
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              setVisitedTribeDropdownOpen(false);
-                              const targetTid = String(inspectedPlayer.tribeId || '').trim();
-                              const targetTName = String(inspectedPlayer.tribeName || '').trim();
-                              let found = tribes.find(
-                                (t) =>
-                                  (targetTid && String(t.id) === targetTid) ||
-                                  (targetTName && String(t.name || '').trim() === targetTName)
-                              );
-                              if (!found) {
-                                try {
-                                  const freshList = await listTribes();
-                                  setTribes(freshList);
-                                  found = freshList.find(
-                                    (t) =>
-                                      (targetTid && String(t.id) === targetTid) ||
-                                      (targetTName && String(t.name || '').trim() === targetTName)
-                                  );
-                                } catch {}
-                              }
-                              if (found) {
-                                setVisitedTribeDetailsTarget(found);
-                              } else {
-                                showToast('⚠️ تعذر العثور على بيانات هذه القبيلة حالياً.', 'info');
-                              }
-                            }}
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              color: '#fde047',
-                              padding: '13px 16px',
-                              fontSize: '16px',
-                              fontWeight: '900',
-                              textAlign: 'right',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            🛡️ بيانات القبيلة
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisitedTribeDropdownOpen(false);
+                                openPrivateChatWithPlayer(inspectedPlayer);
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                borderBottom: '1.5px solid rgba(250, 204, 21, 0.3)',
+                                color: '#c4b5fd',
+                                padding: '15px 18px',
+                                fontSize: '23px',
+                                fontWeight: '900',
+                                textAlign: 'right',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              💬 رسالة خاصة
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setVisitedTribeDropdownOpen(false);
+                                void handleSendFriendRequest(inspectedPlayer);
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                borderBottom: '1.5px solid rgba(250, 204, 21, 0.3)',
+                                color: '#ffffff',
+                                padding: '15px 18px',
+                                fontSize: '23px',
+                                fontWeight: '900',
+                                textAlign: 'right',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ➕ إضافة صديق
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setVisitedTribeDropdownOpen(false);
+                                const targetTid = String(inspectedPlayer.tribeId || '').trim();
+                                const targetTName = String(inspectedPlayer.tribeName || '').trim();
+                                let found = tribes.find(
+                                  (t) =>
+                                    (targetTid && String(t.id) === targetTid) ||
+                                    (targetTName && String(t.name || '').trim() === targetTName)
+                                );
+                                if (!found) {
+                                  try {
+                                    const freshList = await listTribes();
+                                    setTribes(freshList);
+                                    found = freshList.find(
+                                      (t) =>
+                                        (targetTid && String(t.id) === targetTid) ||
+                                        (targetTName && String(t.name || '').trim() === targetTName)
+                                    );
+                                  } catch {}
+                                }
+                                if (found) {
+                                  setVisitedTribeDetailsTarget(found);
+                                } else {
+                                  showToast('⚠️ تعذر العثور على بيانات هذه القبيلة حالياً.', 'info');
+                                }
+                              }}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#fde047',
+                                padding: '15px 18px',
+                                fontSize: '23px',
+                                fontWeight: '900',
+                                textAlign: 'right',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              🛡️ بيانات القبيلة
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              <button 
+                onClick={() => {
+                  setIsProfileLoading(true);
+                  setTimeout(() => {
+                    setIsProfileLoading(false);
+                    setVisitedTribeDropdownOpen(false);
+                    setVisitedTribeDetailsTarget(null);
+                    setInspectedPlayerShipVisit(false);
+                    setInspectedPlayer(null);
+                  }, 400);
+                }}
+                style={{
+                  background: 'linear-gradient(to bottom, #ca8a04, #854d0e)',
+                  border: '2px solid #fef08a',
+                  color: '#fff',
+                  borderRadius: '14px',
+                  padding: '12px 24px',
+                  fontSize: '25px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.65)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                🚪 العودة لمينائي
+              </button>
             </div>
 
             {/* Quick Harbor Stat Badges */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', width: '100%' }}>
               {(() => {
                 const visitedTargetUid = getTargetDefenderId(inspectedPlayer);
                 const raidingHere = ships.filter(
@@ -18361,13 +18726,14 @@ export default function App() {
                     <div
                       title="مخزون الأسماك في بيت السمك الخاص بك"
                       style={{
-                        background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.9), rgba(15, 23, 42, 0.95))',
-                        border: '1.5px solid #38bdf8',
-                        borderRadius: '8px',
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        color: '#e0f2fe',
-                        fontWeight: 'bold',
+                        background: 'linear-gradient(135deg, rgba(12, 74, 110, 0.94), rgba(15, 23, 42, 0.96))',
+                        border: '2px solid #38bdf8',
+                        borderRadius: '12px',
+                        padding: '8px 16px',
+                        fontSize: '22px',
+                        color: '#f0f9ff',
+                        fontWeight: '900',
+                        textShadow: '0 1px 3px rgba(0,0,0,0.85)',
                       }}
                     >
                       سمكك: 🐟 <strong style={{ color: '#7dd3fc' }}>{totalStoredFish.toLocaleString()}</strong> / {fishStorageCapacity.toLocaleString()}
@@ -18375,32 +18741,33 @@ export default function App() {
                     <div
                       title="رصيدك الحالي من الذهب"
                       style={{
-                        background: 'linear-gradient(135deg, rgba(120, 53, 15, 0.85), rgba(30, 20, 10, 0.92))',
-                        border: '1.5px solid #facc15',
-                        borderRadius: '8px',
-                        padding: '4px 10px',
-                        fontSize: '11px',
+                        background: 'linear-gradient(135deg, rgba(120, 53, 15, 0.92), rgba(30, 20, 10, 0.96))',
+                        border: '2px solid #facc15',
+                        borderRadius: '12px',
+                        padding: '8px 16px',
+                        fontSize: '22px',
                         color: '#fef08a',
-                        fontWeight: 'bold',
+                        fontWeight: '900',
+                        textShadow: '0 1px 3px rgba(0,0,0,0.85)',
                       }}
                     >
                       رصيدك: 🪙 <strong style={{ color: '#fde047' }}>{gold.toLocaleString()}</strong>
                     </div>
                     {raidingHere.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           onClick={() => setStealControlShipId(raidingHere[0].id)}
                           title="اضغط لاختيار إيقاف السرقة أو الاستمرار"
                           style={{
-                            background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.92), rgba(154, 52, 18, 0.95))',
-                            border: '1.5px solid #fde68a',
-                            borderRadius: '8px',
-                            padding: '4px 10px',
-                            fontSize: '11px',
+                            background: 'linear-gradient(135deg, rgba(217, 119, 6, 0.95), rgba(154, 52, 18, 0.96))',
+                            border: '2px solid #fde68a',
+                            borderRadius: '12px',
+                            padding: '8px 16px',
+                            fontSize: '22px',
                             color: '#ffffff',
                             fontWeight: '900',
-                            boxShadow: '0 0 12px rgba(245, 158, 11, 0.55)',
+                            boxShadow: '0 0 14px rgba(245, 158, 11, 0.55)',
                             cursor: 'pointer',
                           }}
                         >
@@ -18411,13 +18778,13 @@ export default function App() {
                           onClick={() => setStealControlShipId(raidingHere[0].id)}
                           style={{
                             background: 'linear-gradient(135deg, #dc2626, #991b1b)',
-                            border: '1.5px solid #fca5a5',
-                            borderRadius: '8px',
-                            padding: '4px 10px',
-                            fontSize: '11px',
+                            border: '2px solid #fca5a5',
+                            borderRadius: '12px',
+                            padding: '8px 16px',
+                            fontSize: '22px',
                             color: '#ffffff',
                             fontWeight: '900',
-                            boxShadow: '0 0 10px rgba(239, 68, 68, 0.5)',
+                            boxShadow: '0 0 12px rgba(239, 68, 68, 0.5)',
                             cursor: 'pointer',
                           }}
                         >
@@ -18429,11 +18796,11 @@ export default function App() {
                       <div
                         title="مدة التهدئة قبل تنفيذ سرقة جديدة (5 دقائق)"
                         style={{
-                          background: 'linear-gradient(135deg, rgba(127, 29, 29, 0.9), rgba(69, 10, 10, 0.95))',
-                          border: '1.5px solid #fca5a5',
-                          borderRadius: '8px',
-                          padding: '4px 10px',
-                          fontSize: '11px',
+                          background: 'linear-gradient(135deg, rgba(127, 29, 29, 0.94), rgba(69, 10, 10, 0.96))',
+                          border: '2px solid #fca5a5',
+                          borderRadius: '12px',
+                          padding: '8px 16px',
+                          fontSize: '22px',
                           color: '#fee2e2',
                           fontWeight: '900',
                         }}
@@ -18444,47 +18811,18 @@ export default function App() {
                   </>
                 );
               })()}
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #ca8a04', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#fef08a' }}>
+              <div style={{ background: 'rgba(15, 10, 6, 0.85)', border: '2px solid #ca8a04', borderRadius: '12px', padding: '8px 16px', fontSize: '22px', fontWeight: '900', color: '#fef08a', textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>
                 🏰 بيت السفن: <strong style={{ color: '#fb923c' }}>م.{inspectedPlayer.shipTowerLevel || 1}</strong>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #ca8a04', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#fef08a' }}>
+              <div style={{ background: 'rgba(15, 10, 6, 0.85)', border: '2px solid #ca8a04', borderRadius: '12px', padding: '8px 16px', fontSize: '22px', fontWeight: '900', color: '#fef08a', textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>
                 🐟 بيت السمك: <strong style={{ color: '#60a5fa' }}>م.{inspectedPlayer.fishStorageLevel || 1}</strong>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #3c2919', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#cbd5e1' }}>
+              <div style={{ background: 'rgba(15, 23, 42, 0.88)', border: '2px solid #a16207', borderRadius: '12px', padding: '8px 16px', fontSize: '22px', fontWeight: '900', color: '#fef3c7', textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>
                 🪙 {(inspectedPlayer.gold || 0).toLocaleString()}
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.6)', border: '1px solid #3c2919', borderRadius: '8px', padding: '4px 10px', fontSize: '11px', color: '#cbd5e1' }}>
+              <div style={{ background: 'rgba(15, 23, 42, 0.88)', border: '2px solid #38bdf8', borderRadius: '12px', padding: '8px 16px', fontSize: '22px', fontWeight: '900', color: '#e0f2fe', textShadow: '0 1px 3px rgba(0,0,0,0.85)' }}>
                 💎 {(inspectedPlayer.gems || 0).toLocaleString()}
               </div>
-              
-              <button 
-                onClick={() => {
-                  setIsProfileLoading(true);
-                  setTimeout(() => {
-                    setIsProfileLoading(false);
-                    setVisitedTribeDropdownOpen(false);
-                    setVisitedTribeDetailsTarget(null);
-                    setInspectedPlayerShipVisit(false);
-                    setInspectedPlayer(null);
-                  }, 400);
-                }}
-                style={{
-                  background: 'linear-gradient(to bottom, #ca8a04, #854d0e)',
-                  border: '1px solid #fef08a',
-                  color: '#fff',
-                  borderRadius: '8px',
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.5)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}
-              >
-                🚪 العودة لمينائي
-              </button>
             </div>
           </div>
 
@@ -19630,39 +19968,6 @@ export default function App() {
               });
             })()}
 
-            {/* Red Swirling Portal Back Button (Bottom Left) */}
-            <div 
-              onClick={() => {
-                setIsProfileLoading(true);
-                setTimeout(() => {
-                  setIsProfileLoading(false);
-                  setInspectedPlayerShipVisit(false);
-                  setInspectedPlayer(null);
-                }, 600);
-              }}
-              style={{
-                position: 'absolute',
-                bottom: '30px',
-                left: '30px',
-                width: '74px',
-                height: '74px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, #ef4444 0%, #7f1d1d 70%, #450a0a 100%)',
-                border: '3.5px solid #ca8a04',
-                boxShadow: '0 0 25px #ef4444, inset 0 0 15px rgba(255,255,255,0.4)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '32px',
-                cursor: 'pointer',
-                animation: 'pulse 1.8s infinite ease-in-out',
-                zIndex: 100
-              }}
-              title="العودة للميناء الرئيسي"
-            >
-              🌀
-            </div>
-
             {/* Seamless Authentic Atomic Bomb Sky Descent, Sea Water Penetration & Underwater Detonation */}
             {isAtomicBombActive && (
               <AtomicBombExplosion
@@ -19867,67 +20172,6 @@ export default function App() {
                 </div>
               </div>
             )}
-
-            {/* Floating Companion / Sea Pet (Bottom Left) */}
-            <div style={{
-              position: 'absolute',
-              bottom: '120px',
-              left: '30px',
-              zIndex: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              pointerEvents: 'none'
-            }}>
-              {/* Spinning Magic Circle */}
-              <div style={{
-                position: 'relative',
-                width: '80px',
-                height: '80px',
-                borderRadius: '50%',
-                background: 'radial-gradient(circle, rgba(6, 182, 212, 0.35) 0%, rgba(6, 182, 212, 0) 70%)',
-                boxShadow: '0 0 20px rgba(6, 182, 212, 0.5), inset 0 0 15px rgba(6, 182, 212, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                animation: 'pulse 2s infinite ease-in-out'
-              }}>
-                {/* Outer spinning runes/glow ring */}
-                <div style={{
-                  position: 'absolute',
-                  inset: '-4px',
-                  border: '2px dashed #06b6d4',
-                  borderRadius: '50%',
-                  animation: 'spin-vortex 12s linear infinite',
-                  opacity: 0.7
-                }} />
-                
-                {/* The cute Pet avatar */}
-                <div style={{
-                  fontSize: '44px',
-                  animation: 'bounce 1.5s infinite alternate ease-in-out',
-                  filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.5))'
-                }}>
-                  👾
-                </div>
-              </div>
-              
-              {/* Pet Name tag */}
-              <div style={{
-                background: 'rgba(15, 23, 42, 0.9)',
-                border: '1px solid #06b6d4',
-                color: '#22d3ee',
-                fontSize: '10px',
-                fontWeight: 'bold',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                marginTop: '6px',
-                boxShadow: '0 2px 5px rgba(0,0,0,0.5)',
-                whiteSpace: 'nowrap'
-              }}>
-                مرافق الجليد الأسطوري ❄️
-              </div>
-            </div>
           </div>
 
           {/* ----------------- VISITED BUILDING MODAL (تفاصيل مبنى بيت السمك / بيت السفن للميناء المزار) ----------------- */}
@@ -20950,8 +21194,8 @@ export default function App() {
                                   <div style={{ fontSize: '28px', color: '#cbd5e1', marginTop: '4px' }}>{rep.desc}</div>
                                 </div>
                               </div>
-                              <div>
-                                {count > 0 ? (
+                              {count > 0 && (
+                                <div>
                                   <button
                                     onClick={async () => {
                                       const isLegendary = rep.key === 'repairer_legendary';
@@ -21016,53 +21260,53 @@ export default function App() {
                                               energySyncedToCargo: true
                                             };
                                           });
-                                            let savedIso = new Date().toISOString();
-                                            let repairPersisted = false;
+                                          let savedIso = new Date().toISOString();
+                                          let repairPersisted = false;
 
-                                            if (targetUid) {
-                                              delete recentAttackShipDamageRef.current[targetUid];
-                                              await runSerializedUserDocOp(targetUid, async () => {
-                                                const freshTarget = await getUserDoc(targetUid);
-                                                const baseTargetShips = (freshTarget?.ships && Array.isArray(freshTarget.ships) && freshTarget.ships.length > 0)
-                                                  ? freshTarget.ships
-                                                  : persistedShips;
-                                                persistedShips = baseTargetShips.map((s: any) => {
-                                                  const normalizedS = normalizeShipEnergyToCargo(s, false);
-                                                  const max = getShipMaxHeart(normalizedS);
-                                                  return {
-                                                    ...normalizedS,
-                                                    maxHeart: max,
-                                                    heart: max,
-                                                    energySyncedToCargo: true
-                                                  };
-                                                });
-                                                savedIso = new Date().toISOString();
-                                                await upsertUserDoc(targetUid, {
-                                                  ships: persistedShips,
-                                                  updatedAt: savedIso
-                                                }, { mustExist: true });
-                                                repairPersisted = true;
-                                              }).catch((err) => console.error("[Supabase Ally Legendary Repair Error]:", err));
+                                          if (targetUid) {
+                                            delete recentAttackShipDamageRef.current[targetUid];
+                                            await runSerializedUserDocOp(targetUid, async () => {
+                                              const freshTarget = await getUserDoc(targetUid);
+                                              const baseTargetShips = (freshTarget?.ships && Array.isArray(freshTarget.ships) && freshTarget.ships.length > 0)
+                                                ? freshTarget.ships
+                                                : persistedShips;
+                                              persistedShips = baseTargetShips.map((s: any) => {
+                                                const normalizedS = normalizeShipEnergyToCargo(s, false);
+                                                const max = getShipMaxHeart(normalizedS);
+                                                return {
+                                                  ...normalizedS,
+                                                  maxHeart: max,
+                                                  heart: max,
+                                                  energySyncedToCargo: true
+                                                };
+                                              });
+                                              savedIso = new Date().toISOString();
+                                              await upsertUserDoc(targetUid, {
+                                                ships: persistedShips,
+                                                updatedAt: savedIso
+                                              }, { mustExist: true });
+                                              repairPersisted = true;
+                                            }).catch((err) => console.error("[Supabase Ally Legendary Repair Error]:", err));
 
-                                              setInspectedPlayer((prev: any) => prev && getTargetDefenderId(prev) === targetUid
-                                                ? { ...prev, ships: persistedShips, updatedAt: savedIso }
-                                                : prev
-                                              );
-                                              setRealPlayers(prev => prev.map(p =>
-                                                (getTargetDefenderId(p) === targetUid || p.id === targetUid || p.userId === targetUid)
-                                                  ? { ...p, ships: persistedShips, updatedAt: savedIso }
-                                                  : p
-                                              ));
-                                            }
+                                            setInspectedPlayer((prev: any) => prev && getTargetDefenderId(prev) === targetUid
+                                              ? { ...prev, ships: persistedShips, updatedAt: savedIso }
+                                              : prev
+                                            );
+                                            setRealPlayers(prev => prev.map(p =>
+                                              (getTargetDefenderId(p) === targetUid || p.id === targetUid || p.userId === targetUid)
+                                                ? { ...p, ships: persistedShips, updatedAt: savedIso }
+                                                : p
+                                            ));
+                                          }
 
-                                            await createHarborEvent(targetUid, 'REPAIR', {
-                                              healAmount: 999999,
-                                              healPercent: 100,
-                                              targetName: inspectedPlayer.username || '',
-                                              appliedToUserRow: repairPersisted,
-                                              appliedShips: persistedShips,
-                                              appliedUpdatedAt: savedIso
-                                            });
+                                          await createHarborEvent(targetUid, 'REPAIR', {
+                                            healAmount: 999999,
+                                            healPercent: 100,
+                                            targetName: inspectedPlayer.username || '',
+                                            appliedToUserRow: repairPersisted,
+                                            appliedShips: persistedShips,
+                                            appliedUpdatedAt: savedIso
+                                          });
 
                                           sendSecureChatMessage(
                                             'مساعد الصيانة الأسطوري 🤝',
@@ -21185,25 +21429,8 @@ export default function App() {
                                   >
                                     إرسال صيانة
                                   </button>
-                                ) : (
-                                  <button
-                                    onClick={() => buyCrewService(rep.key, rep.name, rep.cost, rep.increment)}
-                                    style={{
-                                      background: '#ca8a04',
-                                      color: '#000',
-                                      border: 'none',
-                                      borderRadius: '14px',
-                                      padding: '14px 22px',
-                                      fontSize: '30px',
-                                      fontWeight: '900',
-                                      cursor: 'pointer',
-                                      whiteSpace: 'nowrap'
-                                    }}
-                                  >
-                                    شراء +{rep.increment} 💎{rep.cost}
-                                  </button>
-                                )}
-                              </div>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -23474,7 +23701,7 @@ export default function App() {
         useCustomAvatarFrame={useCustomAvatarFrame}
         ships={ships}
         portDestroyed={portDestroyed}
-        unavengedAlertsCount={attackLogs.filter(a => !a.isAvenged).length + supportGifts.filter(g => !g.claimed).length}
+        unavengedAlertsCount={attackLogs.filter(a => !a.isAvenged).length + supportGifts.filter(g => !g.claimed).length + friendRequests.length}
         isOnline={isOnline}
         onOpenProfile={() => setShowProfileAvatarModal(true)}
         onOpenShop={() => setActiveTab('shop')}
@@ -23971,7 +24198,13 @@ export default function App() {
         {/* 5. شات (Chat) */}
         <div 
           className={`nav-item nav-item-chat ${activeTab === 'chat' ? 'active' : ''}`} 
-          onClick={() => setActiveTab('chat')} 
+          onClick={() => {
+            setChatInitialTab('general');
+            setChatInitialRecipientId('');
+            setChatInitialRecipientName('');
+            setChatOpenNonce((n) => n + 1);
+            setActiveTab('chat');
+          }} 
           title="شات"
         >
           <img 
@@ -23982,6 +24215,28 @@ export default function App() {
             decoding="async"
             loading="eager"
           />
+          {unreadPrivateIds.length > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: '12px',
+                right: '14px',
+                background: 'linear-gradient(135deg, #ef4444 0%, #b91c1c 100%)',
+                color: '#ffffff',
+                fontSize: '15px',
+                fontWeight: '900',
+                padding: '2px 8px',
+                borderRadius: '9999px',
+                border: '2px solid #fecaca',
+                boxShadow: '0 0 12px rgba(239, 68, 68, 0.85)',
+                zIndex: 5,
+                lineHeight: 1.2,
+                pointerEvents: 'none',
+              }}
+            >
+              {unreadPrivateIds.length}
+            </span>
+          )}
         </div>
 
         {/* 6. إعدادات (Settings) */}
@@ -24276,6 +24531,127 @@ export default function App() {
         );
       })()}
 
+      {/* Live Floating Incoming Friend Request Card (يظهر عند المستلم فوراً للقبول أو الرفض) */}
+      {(() => {
+        const visibleFriendReqs = friendRequests.filter(
+          (req) => !dismissedFriendRequestIds.includes(req.id)
+        );
+        if (visibleFriendReqs.length === 0 || showWarLogModal) return null;
+        const activeReq = visibleFriendReqs[0];
+        return (
+          <div
+            dir="rtl"
+            style={{
+              position: 'fixed',
+              top: 'calc(min(26.5vw, 16.5dvh) + 12px)',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 9998,
+              width: 'min(540px, 92vw)',
+              background: 'linear-gradient(135deg, rgba(8, 38, 72, 0.97) 0%, rgba(4, 19, 38, 0.98) 100%)',
+              border: '2.5px solid #38bdf8',
+              borderRadius: '18px',
+              padding: '14px 18px',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.85), 0 0 24px rgba(56, 189, 248, 0.35)',
+              fontFamily: 'Cairo, sans-serif',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '200px' }}>
+              <div
+                style={{
+                  width: '54px',
+                  height: '54px',
+                  borderRadius: '50%',
+                  border: '2px solid #facc15',
+                  background: '#081b33',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                  fontSize: '28px',
+                }}
+              >
+                {renderInlineAvatar(activeReq.senderAvatar, 54)}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '20px', fontWeight: '900', color: '#fef08a', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span>@{activeReq.senderName}</span>
+                  {visibleFriendReqs.length > 1 && (
+                    <span style={{ fontSize: '13px', background: '#0284c7', color: '#fff', padding: '2px 8px', borderRadius: '9999px' }}>
+                      +{visibleFriendReqs.length - 1} طلبات
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '16px', fontWeight: '700', color: '#bae6fd', marginTop: '2px' }}>
+                  👥 أرسل لك طلب صداقة — هل تقبل؟
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => void handleAcceptFriendRequest(activeReq)}
+                style={{
+                  background: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)',
+                  border: '2px solid #86efac',
+                  color: '#ffffff',
+                  borderRadius: '10px',
+                  padding: '9px 16px',
+                  fontSize: '17px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                قبول ✅
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeclineFriendRequest(activeReq)}
+                style={{
+                  background: 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)',
+                  border: '2px solid #fca5a5',
+                  color: '#ffffff',
+                  borderRadius: '10px',
+                  padding: '9px 16px',
+                  fontSize: '17px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                رفض ❌
+              </button>
+              <button
+                type="button"
+                title="إخفاء مؤقت"
+                onClick={() => setDismissedFriendRequestIds((prev) => [...prev, activeReq.id])}
+                style={{
+                  background: 'rgba(15, 23, 42, 0.85)',
+                  border: '1.5px solid #475569',
+                  color: '#cbd5e1',
+                  borderRadius: '10px',
+                  width: '38px',
+                  height: '38px',
+                  fontSize: '18px',
+                  fontWeight: '900',
+                  cursor: 'pointer',
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Global Toast Notification across all tabs */}
       {renderGlobalToastOverlay()}
 
@@ -24295,6 +24671,9 @@ export default function App() {
           tribeInvitations={incomingTribeInvitations}
           onAcceptTribeInvite={handleAcceptTribeInvite}
           onDeclineTribeInvite={handleDeclineTribeInvite}
+          friendRequests={friendRequests}
+          onAcceptFriendRequest={handleAcceptFriendRequest}
+          onDeclineFriendRequest={handleDeclineFriendRequest}
         />
       )}
 

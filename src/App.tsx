@@ -15224,6 +15224,7 @@ export default function App() {
                   justifyContent: 'center',
                   cursor: 'pointer',
                   zIndex: 10,
+                  transform: 'translate(-14px, -18px)',
                   willChange: 'transform'
                 }} 
                 onClick={() => {

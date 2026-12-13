@@ -885,7 +885,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
               borderRadius: '16px',
               padding: '14px',
               boxShadow: '0 10px 30px rgba(0,0,0,0.85)',
-              backdropFilter: 'blur(10px)',
             }}
           >
             <div
@@ -1186,12 +1185,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 10000,
-            background: 'rgba(0,0,0,0.75)',
+            background: 'rgba(0,0,0,0.85)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            backdropFilter: 'blur(4px)',
           }}
         >
           <div
@@ -1314,12 +1312,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 10000,
-            background: 'rgba(0,0,0,0.8)',
+            background: 'rgba(0,0,0,0.88)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            backdropFilter: 'blur(4px)',
           }}
         >
           <div
@@ -1563,12 +1560,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 10000,
-            background: 'rgba(0,0,0,0.8)',
+            background: 'rgba(0,0,0,0.88)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            backdropFilter: 'blur(4px)',
           }}
         >
           <div

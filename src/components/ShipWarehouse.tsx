@@ -94,7 +94,9 @@ export default function ShipWarehouse({
     if (!hasAnyFishingShip && !hasActiveTowerUpgrade) return;
     setTimerNow(Date.now());
     const interval = setInterval(() => {
-      setTimerNow(Date.now());
+      if (!document.hidden) {
+        setTimerNow(Date.now());
+      }
     }, 1000);
     return () => clearInterval(interval);
   }, [hasAnyFishingShip, hasActiveTowerUpgrade]);

@@ -511,7 +511,6 @@ export const TopBarHud: React.FC<TopBarHudProps> = ({
               display: 'flex',
               alignItems: 'center',
               gap: '3px',
-              animation: 'pulse 1.2s infinite',
               zIndex: 2,
             }}
           >

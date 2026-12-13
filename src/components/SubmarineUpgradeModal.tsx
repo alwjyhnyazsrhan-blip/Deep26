@@ -217,7 +217,7 @@ export const SubmarineUpgradeModal: React.FC<SubmarineUpgradeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-sm overflow-y-auto overflow-x-hidden"
+      className="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-5 bg-black/88 overflow-y-auto overflow-x-hidden"
       style={{ direction: 'rtl', overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

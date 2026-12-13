@@ -181,7 +181,9 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
     if (!fishStorageUpgrade) return;
     setTimerNow(Date.now());
     const interval = setInterval(() => {
-      setTimerNow(Date.now());
+      if (!document.hidden) {
+        setTimerNow(Date.now());
+      }
     }, 1000);
     return () => clearInterval(interval);
   }, [fishStorageUpgrade]);
@@ -469,8 +471,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                       <div 
                         className="w-full py-1.5 px-2 rounded-lg flex items-center justify-between gap-1.5 border border-sky-400/30"
                         style={{
-                          background: 'rgba(2, 6, 23, 0.75)',
-                          backdropFilter: 'blur(4px)',
+                          background: 'rgba(2, 6, 23, 0.88)',
                         }}
                       >
                         <div className="flex items-center gap-1">
@@ -728,7 +729,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
                 <span className="text-amber-200 font-black text-lg sm:text-xl tracking-wide drop-shadow">سعر السوق</span>
               </div>
               <span className="text-rose-200 font-black text-xs sm:text-sm px-3.5 py-1 bg-rose-950/90 border border-rose-400/70 rounded-full flex items-center gap-1.5 shadow-sm">
-                <span className="animate-pulse">🔥</span> مباشر
+                <span>🔥</span> مباشر
               </span>
             </div>
 
@@ -872,7 +873,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
       {/* ------------------ SCREEN 3: FINAL SALE RECEIPT MODAL ------------------ */}
       {showReceipt && receiptData && (
-        <div className="fixed inset-0 z-[150] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] bg-black/90 flex items-center justify-center p-4">
           <div className="bg-slate-900 border-3 border-amber-400 rounded-3xl p-6 sm:p-8 max-w-md w-[95%] text-center shadow-[0_0_50px_rgba(245,158,11,0.25)] animate-in zoom-in-95 font-['Cairo',_sans-serif]" dir="rtl">
             
             <h3 className="text-amber-300 font-black text-2xl sm:text-3xl mb-4 border-b-2 border-amber-500/40 pb-3">
@@ -930,7 +931,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
       {/* ------------------ SELL ALL CONFIRMATION MODAL ------------------ */}
       {showConfirmSellAll && (
-        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] bg-black/88 flex items-center justify-center p-4">
           <div className="bg-slate-900 border-3 border-amber-400/90 rounded-3xl p-6 sm:p-7 max-w-md w-[95%] text-center shadow-2xl font-['Cairo',_sans-serif] animate-in zoom-in-95" dir="rtl">
             <div className="w-18 h-18 mx-auto bg-amber-500/20 border-2 border-amber-400 rounded-full flex items-center justify-center text-4xl mb-3 shadow-inner">
               💰
@@ -998,7 +999,7 @@ const FishHouseComponent: React.FC<FishHouseComponentProps> = ({
 
       {/* ------------------ UPGRADE CONFIRMATION MODAL ------------------ */}
       {showConfirmUpgrade && !fishStorageUpgrade && !building.isMaxLevel && (
-        <div className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] bg-black/88 flex items-center justify-center p-4">
           <div className="bg-slate-900 border-3 border-amber-400 rounded-3xl p-6 sm:p-8 max-w-md w-[95%] text-center shadow-2xl font-['Cairo',_sans-serif]" dir="rtl">
             <h4 className="text-amber-300 font-black text-2xl sm:text-3xl mb-3">ترقية بيت السمك</h4>
             <p className="text-slate-200 text-base sm:text-lg mb-4 font-bold leading-relaxed">

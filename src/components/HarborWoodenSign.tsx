@@ -250,8 +250,7 @@ export const HarborWoodenSign: React.FC<HarborWoodenSignProps> = ({
               height: '68px',
               borderRadius: '50%',
               background:
-                'radial-gradient(circle, rgba(251, 191, 36, 0.65) 0%, rgba(249, 115, 22, 0.32) 45%, rgba(249, 115, 22, 0) 75%)',
-              animation: 'pulse 2.2s ease-in-out infinite',
+                'radial-gradient(circle, rgba(251, 191, 36, 0.55) 0%, rgba(249, 115, 22, 0.28) 45%, rgba(249, 115, 22, 0) 75%)',
             }}
           />
           <svg

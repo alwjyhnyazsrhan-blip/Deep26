@@ -180,10 +180,9 @@ export default function LandingScreen({ onStartFree, onLogin }: LandingScreenPro
       <div className="absolute inset-0 border-[8px] border-[#221208]/70 pointer-events-none z-30 shadow-[inset_0_0_40px_rgba(0,0,0,0.95)]"></div>
 
       {/* Floating Header Control Bar (Transparent glassmorphism overlay at the top) */}
-      <div className="absolute top-4 inset-x-4 h-14 bg-slate-950/80 border border-amber-500/20 rounded-xl px-5 flex justify-between items-center z-40 text-xs shadow-lg backdrop-blur-md">
+      <div className="absolute top-4 inset-x-4 h-14 bg-slate-950/90 border border-amber-500/20 rounded-xl px-5 flex justify-between items-center z-40 text-xs shadow-lg">
         <div className="flex items-center gap-3">
           <span className="flex h-2.5 w-2.5 relative">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
           </span>
           <span className="font-semibold text-amber-400/90 hidden sm:inline">حالة السيرفر:</span>
@@ -248,13 +247,12 @@ export default function LandingScreen({ onStartFree, onLogin }: LandingScreenPro
                 {/* Glowing subtle pointer indicator inside non-primary items to draw active feedback */}
                 {!item.isPrimary && (
                   <div className="absolute top-2 right-2 flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
                   </div>
                 )}
                 
                 {item.isPrimary && (
-                  <div className="absolute inset-0 border border-yellow-400/50 rounded-xl animate-pulse"></div>
+                  <div className="absolute inset-0 border border-yellow-400/50 rounded-xl"></div>
                 )}
 
                 {/* Visual feedback glow ripple inside the button */}
@@ -266,7 +264,7 @@ export default function LandingScreen({ onStartFree, onLogin }: LandingScreenPro
       </div>
 
       {/* Floating HUD Information Box (Anchored to the bottom overlay) */}
-      <div className="absolute bottom-6 inset-x-6 z-40 max-w-4xl mx-auto bg-gradient-to-r from-[#211208]/95 via-[#361e0f]/95 to-[#211208]/95 border-2 border-[#ca8a04]/50 rounded-2xl p-4 shadow-[0_15px_30px_rgba(0,0,0,0.8)] backdrop-blur-sm flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="absolute bottom-6 inset-x-6 z-40 max-w-4xl mx-auto bg-gradient-to-r from-[#211208]/95 via-[#361e0f]/95 to-[#211208]/95 border-2 border-[#ca8a04]/50 rounded-2xl p-4 shadow-[0_15px_30px_rgba(0,0,0,0.8)] flex flex-col sm:flex-row items-center justify-between gap-4">
         
         {hoveredItem ? (
           <div className="flex items-center gap-3.5 animate-fadeIn text-right w-full sm:w-auto">
@@ -281,7 +279,7 @@ export default function LandingScreen({ onStartFree, onLogin }: LandingScreenPro
         ) : (
           <div className="flex items-center gap-3.5 text-right w-full sm:w-auto">
             <div className="bg-slate-950/60 border border-slate-800 p-2.5 rounded-xl flex items-center justify-center shrink-0 text-amber-500">
-              <Info className="w-5 h-5 animate-bounce" />
+              <Info className="w-5 h-5" />
             </div>
             <div>
               <h4 className="text-slate-300 font-bold text-xs md:text-sm">لوحة الإبحار التفاعلية لمرفأ هامور شابك</h4>

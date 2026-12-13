@@ -266,13 +266,32 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [unreadWhileHidden, setUnreadWhileHidden] = useState<boolean>(false);
 
-  // Update relative timestamps and countdown every second continuously
+  const filteredEvents = useMemo(
+    () => events.filter((ev) => ev.weaponType === 'ATOMIC_BOMB' || ev.weaponType === 'AD_BOMB'),
+    [events]
+  );
+
+  const latestEvent = filteredEvents[0] || null;
+
+  const latestRefMs = useMemo(() => {
+    if (!latestEvent) return 0;
+    const evMs = new Date(latestEvent.createdAt).getTime();
+    return Math.max(Number.isFinite(evMs) ? evMs : 0, latestPulseAt || 0);
+  }, [latestEvent, latestPulseAt]);
+
+  // Only tick every 1s while a fresh (<11s) bombing alert is active; tick every 30s if modal is open; otherwise idle
   useEffect(() => {
+    const hasFreshWindow = latestRefMs > 0 && Date.now() - latestRefMs < 11000;
+    if (!hasFreshWindow && !isModalOpen) return;
+
+    const intervalMs = hasFreshWindow ? 1000 : 30000;
     const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
+      if (document.hidden) return;
+      const now = Date.now();
+      setNowMs(now);
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [latestRefMs, isModalOpen, nowMs]);
 
   // Pulse indicator if a new bombing arrives while ticker is docked on the side edge
   useEffect(() => {
@@ -281,13 +300,6 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
       setUnreadWhileHidden(true);
     }
   }, [latestPulseAt, isHidden]);
-
-  const filteredEvents = useMemo(
-    () => events.filter((ev) => ev.weaponType === 'ATOMIC_BOMB' || ev.weaponType === 'AD_BOMB'),
-    [events]
-  );
-
-  const latestEvent = filteredEvents[0] || null;
 
   // Active list events: notifications disappear from the list after 10 seconds
   const listEvents = useMemo(() => {
@@ -357,7 +369,8 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
           align-items: center;
           gap: 8px;
           white-space: nowrap;
-          will-change: transform;
+        }
+        .bomb-ticker-marquee.is-fresh {
           animation: bombTickerSlideText 10s linear infinite;
         }
         .bomb-ticker-bar:hover .bomb-ticker-marquee {
@@ -472,11 +485,13 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
                 {latestEvent ? (
                   <div
                     key={latestEvent.id}
-                    className="bomb-ticker-marquee"
+                    className={`bomb-ticker-marquee ${freshRemainingSec > 0 ? 'is-fresh' : ''}`}
                     style={{
                       fontSize: '24px',
                       fontWeight: '800',
                       color: '#fef3c7',
+                      overflow: freshRemainingSec > 0 ? 'visible' : 'hidden',
+                      textOverflow: freshRemainingSec > 0 ? 'clip' : 'ellipsis',
                     }}
                   >
                     <span>قام</span>
@@ -688,9 +703,7 @@ export const BombingTickerAndModal: React.FC<BombingTickerAndModalProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 100020,
-            background: 'rgba(0, 0, 0, 0.76)',
-            backdropFilter: 'blur(4px)',
-            WebkitBackdropFilter: 'blur(4px)',
+            background: 'rgba(0, 0, 0, 0.84)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

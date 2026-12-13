@@ -4716,6 +4716,12 @@ export default function App() {
   const crewServicesRef = useRef<Record<string, any>>(crewServices);
   const crewRef = useRef<CrewMember[]>(crew);
   const bgThemeRef = useRef<string>(bgTheme);
+  const activeTabRef = useRef(activeTab);
+  const inspectedVisitRef = useRef(inspectedPlayerShipVisit);
+  const fishStorageModalRef = useRef(fishStorageModal);
+  const shipDetailsModalRef = useRef(shipDetailsModalShipId);
+  const stealControlShipIdRef = useRef(stealControlShipId);
+  const crewModalRef = useRef(crewModal);
 
   useEffect(() => { goldRef.current = gold; }, [gold]);
   useEffect(() => { gemsRef.current = gems; }, [gems]);
@@ -4733,6 +4739,25 @@ export default function App() {
   useEffect(() => { crewServicesRef.current = crewServices; }, [crewServices]);
   useEffect(() => { bgThemeRef.current = bgTheme; }, [bgTheme]);
   useEffect(() => { crewRef.current = crew; }, [crew]);
+  useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+  useEffect(() => { inspectedVisitRef.current = inspectedPlayerShipVisit; }, [inspectedPlayerShipVisit]);
+  useEffect(() => { fishStorageModalRef.current = fishStorageModal; }, [fishStorageModal]);
+  useEffect(() => { shipDetailsModalRef.current = shipDetailsModalShipId; }, [shipDetailsModalShipId]);
+  useEffect(() => { stealControlShipIdRef.current = stealControlShipId; }, [stealControlShipId]);
+  useEffect(() => { crewModalRef.current = crewModal; }, [crewModal]);
+
+  // Pause all CSS animations/transitions automatically when browser tab or phone screen is hidden
+  useEffect(() => {
+    const syncVisibilityClass = () => {
+      document.documentElement.classList.toggle('app-tab-hidden', document.hidden);
+    };
+    syncVisibilityClass();
+    document.addEventListener('visibilitychange', syncVisibilityClass);
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibilityClass);
+      document.documentElement.classList.remove('app-tab-hidden');
+    };
+  }, []);
 
   // --- Audio Settings ---
   const [isMuted, setIsMuted] = useState(false);
@@ -4740,7 +4765,7 @@ export default function App() {
   const [isSfxMuted, setIsSfxMuted] = useState(false);
 
   // --- Graphics & Visual Settings ---
-  const [lowGraphics, setLowGraphics] = useState(false);
+  const [lowGraphics, setLowGraphics] = useState(true);
 
   // --- Customized Settings Menu States ---
   const [language, setLanguage] = useState('ar');
@@ -4748,8 +4773,8 @@ export default function App() {
   const [showAttackNotifications, setShowAttackNotifications] = useState(true);
   const [showChestNotifications, setShowChestNotifications] = useState(true);
   const [showPopupAlerts, setShowPopupAlerts] = useState(true);
-  const [disableAnimatedBackground, setDisableAnimatedBackground] = useState(false);
-  const [powerSaver, setPowerSaver] = useState(false);
+  const [disableAnimatedBackground, setDisableAnimatedBackground] = useState(true);
+  const [powerSaver, setPowerSaver] = useState(true);
   const [showSoundTones, setShowSoundTones] = useState(true);
   const [customizeIconFunctions, setCustomizeIconFunctions] = useState(true);
   const [showRelatedAlerts, setShowRelatedAlerts] = useState(true);
@@ -5067,6 +5092,7 @@ export default function App() {
   // --- Random Dynamic Weather Loop ---
   useEffect(() => {
     const interval = setInterval(() => {
+      if (document.hidden) return;
       const rand = Math.random();
       let nextWeather: 'clear' | 'rain' | 'fog' | 'storm' = 'clear';
       if (rand < 0.45) {
@@ -5142,6 +5168,7 @@ export default function App() {
   // --- Automatic Tide Cycle ---
   useEffect(() => {
     const interval = setInterval(() => {
+      if (document.hidden) return;
       const phases: ('low' | 'incoming' | 'high' | 'outgoing')[] = ['low', 'incoming', 'high', 'outgoing'];
       const nextIndex = (phases.indexOf(tide) + 1) % phases.length;
       changeTide(phases[nextIndex]);
@@ -6054,8 +6081,8 @@ export default function App() {
       if (typeof s.showAttackNotifications === 'boolean') setShowAttackNotifications(s.showAttackNotifications);
       if (typeof s.showChestNotifications === 'boolean') setShowChestNotifications(s.showChestNotifications);
       if (typeof s.showPopupAlerts === 'boolean') setShowPopupAlerts(s.showPopupAlerts);
-      if (typeof s.disableAnimatedBackground === 'boolean') setDisableAnimatedBackground(s.disableAnimatedBackground);
-      if (typeof s.powerSaver === 'boolean') setPowerSaver(s.powerSaver);
+      setDisableAnimatedBackground(true);
+      setPowerSaver(true);
       if (typeof s.showSoundTones === 'boolean') setShowSoundTones(s.showSoundTones);
       if (typeof s.customizeIconFunctions === 'boolean') setCustomizeIconFunctions(s.customizeIconFunctions);
       if (typeof s.showRelatedAlerts === 'boolean') setShowRelatedAlerts(s.showRelatedAlerts);
@@ -6065,7 +6092,7 @@ export default function App() {
       if (typeof s.heatingEnergyIndex === 'boolean') setHeatingEnergyIndex(s.heatingEnergyIndex);
       if (typeof s.isMusicMuted === 'boolean') setIsMusicMuted(s.isMusicMuted);
       if (typeof s.isSfxMuted === 'boolean') setIsSfxMuted(s.isSfxMuted);
-      if (typeof s.lowGraphics === 'boolean') setLowGraphics(s.lowGraphics);
+      setLowGraphics(true);
     }
   };
 
@@ -7772,7 +7799,6 @@ export default function App() {
     avatar,
   };
 
-  const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const inspectedPlayerShipVisitRef = useRef(inspectedPlayerShipVisit);
   inspectedPlayerShipVisitRef.current = inspectedPlayerShipVisit;
@@ -10554,13 +10580,19 @@ export default function App() {
         (s.assignedCrew?.includes('golden_hunter') || s.assignedCrew?.includes('gold_fisher'))
     );
 
-  // Live 1-second fishing countdown ticker + manual completion toast alert
+  // Live 1-second fishing countdown ticker + manual completion toast alert (only triggers root re-render when visible)
   useEffect(() => {
     if (!hasAnyFishingShip && !hasEligibleAutoShips) return;
 
     const tick = () => {
+      if (document.hidden) return;
       const now = Date.now();
-      setTimerNow(now);
+      const shouldUpdateClock =
+        (activeTabRef.current === 'harbor' && !inspectedVisitRef.current) ||
+        Boolean(shipDetailsModalRef.current);
+      if (shouldUpdateClock) {
+        setTimerNow(now);
+      }
       for (const ship of shipsRef.current) {
         if (
           ship.exists &&
@@ -10599,8 +10631,15 @@ export default function App() {
     }
 
     const tickSteals = () => {
+      if (document.hidden) return;
       const now = Date.now();
-      setTimerNow(now);
+      const isStealClockVisible =
+        activeTabRef.current === 'harbor' ||
+        inspectedVisitRef.current ||
+        Boolean(stealControlShipIdRef.current);
+      if (isStealClockVisible) {
+        setTimerNow(now);
+      }
 
       const dueShips = shipsRef.current.filter(
         (ship) =>
@@ -10888,7 +10927,7 @@ export default function App() {
     return () => clearInterval(interval);
   }, [hasAnyStealingShip, showToast]);
 
-  // Live 1-second ticker for per-ship 5-minute steal cooldowns
+  // Live ticker for per-ship 5-minute steal cooldowns (only ticks UI clock when visiting a port)
   const hasAnyActiveStealCooldown = Object.values(stealCooldownsMap).some(
     (readyAt) => typeof readyAt === 'number' && readyAt > Date.now()
   );
@@ -10896,8 +10935,11 @@ export default function App() {
     if (!hasAnyActiveStealCooldown) return;
 
     const tickStealCooldown = () => {
+      if (document.hidden) return;
       const now = Date.now();
-      setTimerNow(now);
+      if (inspectedVisitRef.current) {
+        setTimerNow(now);
+      }
       let hasExpired = false;
       const nextMap: Record<string, number> = {};
       Object.entries(stealCooldownsRef.current).forEach(([k, until]) => {
@@ -10914,11 +10956,11 @@ export default function App() {
     };
 
     tickStealCooldown();
-    const interval = setInterval(tickStealCooldown, 1000);
+    const interval = setInterval(tickStealCooldown, inspectedPlayerShipVisit ? 1000 : 5000);
     return () => clearInterval(interval);
-  }, [hasAnyActiveStealCooldown]);
+  }, [hasAnyActiveStealCooldown, inspectedPlayerShipVisit]);
 
-  // Live 1-second 24-hour ship-assignment crew expiration monitor & countdown ticker
+  // 24-hour ship-assignment crew expiration monitor (checks every 15s and only updates UI clock when crew UI is open)
   const hasTimedCrewActive =
     Object.keys(crewExpirations).length > 0 ||
     ships.some(s => (s.assignedCrew || []).some(c => isTimedCrewKey(c)));
@@ -10929,8 +10971,16 @@ export default function App() {
     }
 
     const checkAndTickCrew = () => {
+      if (document.hidden) return;
       const now = Date.now();
-      setTimerNow(now);
+      const isCrewClockVisible =
+        activeTabRef.current === 'shop' ||
+        activeTabRef.current === 'inventory' ||
+        crewModalRef.current ||
+        Boolean(shipDetailsModalRef.current);
+      if (isCrewClockVisible) {
+        setTimerNow(now);
+      }
 
       const currentExps = crewExpirationsRef.current;
       const currentShips = shipsRef.current;
@@ -10990,20 +11040,23 @@ export default function App() {
     };
 
     checkAndTickCrew();
-    const interval = setInterval(checkAndTickCrew, 1000);
+    const interval = setInterval(checkAndTickCrew, 15000);
     return () => clearInterval(interval);
   }, [isLoggedIn, hasTimedCrewActive, activeTab, crewModal, shipDetailsModalShipId, showToast]);
 
-  // Live 1-second Ship Tower Upgrade countdown + automatic completion
+  // Ship Tower Upgrade countdown + automatic completion (only updates UI clock on harbor)
   const completingTowerUpgradeRef = useRef(false);
   useEffect(() => {
     if (!shipTowerUpgrade) return;
 
     const completeIfReady = async () => {
+      if (document.hidden) return;
       const activeUpgrade = shipTowerUpgradeRef.current;
       if (!activeUpgrade) return;
       const now = Date.now();
-      setTimerNow(now);
+      if (activeTabRef.current === 'harbor' && !inspectedVisitRef.current) {
+        setTimerNow(now);
+      }
 
       if (now < activeUpgrade.endTime || completingTowerUpgradeRef.current) return;
       completingTowerUpgradeRef.current = true;
@@ -11053,16 +11106,19 @@ export default function App() {
     return () => clearInterval(interval);
   }, [shipTowerUpgrade, showToast]);
 
-  // Live 1-second Fish Storage Upgrade countdown + automatic completion
+  // Fish Storage Upgrade countdown + automatic completion (only updates UI clock on harbor)
   const completingFishUpgradeRef = useRef(false);
   useEffect(() => {
     if (!fishStorageUpgrade) return;
 
     const completeIfReady = async () => {
+      if (document.hidden) return;
       const activeUpgrade = fishStorageUpgradeRef.current;
       if (!activeUpgrade) return;
       const now = Date.now();
-      setTimerNow(now);
+      if (activeTabRef.current === 'harbor' && !inspectedVisitRef.current) {
+        setTimerNow(now);
+      }
 
       if (now < activeUpgrade.endTime || completingFishUpgradeRef.current) return;
       completingFishUpgradeRef.current = true;
@@ -11172,6 +11228,7 @@ export default function App() {
     if (!hasEligibleAutoShips) return;
 
     const processAutoShips = () => {
+      if (document.hidden) return;
       const storageCap = getFishHouseCapacity(fishStorageLevelRef.current);
       const currentStored = Object.values(fishInventoryRef.current || {}).reduce<number>(
         (sum, count) => sum + Math.max(0, Number(count) || 0),
@@ -11233,7 +11290,7 @@ export default function App() {
     };
 
     processAutoShips();
-    const interval = setInterval(processAutoShips, 1000);
+    const interval = setInterval(processAutoShips, 1500);
     return () => clearInterval(interval);
   }, [hasEligibleAutoShips]);
 
@@ -13612,7 +13669,7 @@ export default function App() {
         <div
           role="alert"
           aria-live="polite"
-          className={`pointer-events-auto relative max-w-md sm:max-w-lg w-auto min-w-[280px] rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 backdrop-blur-xl ${toastConfig.bg} border-2 ${toastConfig.border} flex items-center justify-between gap-3 shadow-2xl transition-all duration-200`}
+          className={`pointer-events-auto relative max-w-md sm:max-w-lg w-auto min-w-[280px] rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 ${toastConfig.bg} border-2 ${toastConfig.border} flex items-center justify-between gap-3 shadow-2xl transition-all duration-200`}
         >
           {/* Accent top highlight */}
           <div className={`absolute top-0 left-4 right-4 h-0.5 rounded-full ${toastConfig.accentBar} opacity-90`} />
@@ -13690,7 +13747,6 @@ export default function App() {
           position: 'fixed',
           inset: 0,
           backgroundColor: 'rgba(5, 5, 8, 0.96)',
-          backdropFilter: 'blur(12px)',
           zIndex: 999999,
           display: 'flex',
           alignItems: 'center',
@@ -13988,42 +14044,26 @@ export default function App() {
             z-index: 12; 
             cursor: pointer; 
             transition: left 2s ease-in-out, top 2s ease-in-out, transform 0.5s ease-in-out; 
-            filter: drop-shadow(0 8px 6px rgba(0,0,0,0.5));
+            filter: drop-shadow(0 6px 5px rgba(0,0,0,0.45));
+        }
+
+        .ship.moving {
             will-change: left, top, transform;
-            transform: translate3d(0, 0, 0);
-            backface-visibility: hidden;
-            -webkit-backface-visibility: hidden;
         }
 
-        /* Continuous realistic swaying for ALL ships */
+        /* Static docked hulls keep GPU idle; only animate gently while actually sailing */
         .ship-inner {
-            animation: ship-float-real 6s infinite ease-in-out;
             transform-origin: bottom center;
-            will-change: transform;
-            transform: translate3d(0, 0, 0);
-            backface-visibility: hidden;
-            -webkit-backface-visibility: hidden;
-        }
-
-        /* Staggered delay for each ship so they don't sway perfectly in sync */
-        .ship:nth-of-type(1) .ship-inner { animation-delay: 0s; animation-duration: 5.5s; }
-        .ship:nth-of-type(2) .ship-inner { animation-delay: -1.5s; animation-duration: 6.2s; }
-        .ship:nth-of-type(3) .ship-inner { animation-delay: -3.2s; animation-duration: 4.8s; }
-        .ship:nth-of-type(4) .ship-inner { animation-delay: -4.5s; animation-duration: 5.8s; }
-
-        @keyframes ship-float-real {
-            0%, 100% { transform: translateY(0) rotate(0deg); }
-            50% { transform: translateY(-5px) rotate(1.2deg); }
-        }
-
-        /* Moving ships sway slightly faster with larger amplitude */
-        .ship.moving .ship-inner {
-            animation: ship-float-fast-real 2.8s infinite ease-in-out;
         }
 
         @keyframes ship-float-fast-real {
             0%, 100% { transform: translateY(0) rotate(-1.5deg); }
-            50% { transform: translateY(-7px) rotate(2deg); }
+            50% { transform: translateY(-6px) rotate(1.8deg); }
+        }
+
+        /* Moving ships sway smoothly while sailing */
+        .ship.moving .ship-inner {
+            animation: ship-float-fast-real 2.8s infinite ease-in-out;
         }
 
         /* Ship wake ripple behind moving ships */
@@ -14052,7 +14092,6 @@ export default function App() {
             50% { transform: rotate(2.5deg) scaleX(1.03) scaleY(0.97); opacity: 1; }
         }
         .fishing-net-animation {
-            animation: net-sway-anim 3.8s infinite ease-in-out;
             transform-origin: left center;
             transition: opacity 0.5s ease-in-out;
         }
@@ -14294,10 +14333,6 @@ export default function App() {
             animation: water-shimmer-anim-real 12s infinite alternate ease-in-out;
             pointer-events: none;
             z-index: 2;
-            will-change: transform, opacity;
-            transform: translate3d(0, 0, 0);
-            backface-visibility: hidden;
-            -webkit-backface-visibility: hidden;
         }
 
         @keyframes water-shimmer-anim-real {
@@ -14375,10 +14410,6 @@ export default function App() {
             z-index: 2;
             filter: drop-shadow(0 4px 10px rgba(0,0,0,0.15));
             mix-blend-mode: color-dodge;
-            will-change: transform;
-            transform: translate3d(0, 0, 0);
-            backface-visibility: hidden;
-            -webkit-backface-visibility: hidden;
         }
         .sky-cloud-1 {
             top: 2%;
@@ -14418,7 +14449,6 @@ export default function App() {
             height: 16px;
             pointer-events: none;
             z-index: 6;
-            will-change: transform;
             transform: translate3d(0, 0, 0);
             backface-visibility: hidden;
             -webkit-backface-visibility: hidden;
@@ -14453,12 +14483,10 @@ export default function App() {
         .left-wing {
             transform-origin: 12px 5px;
             animation: flap-l 0.5s ease-in-out infinite alternate;
-            will-change: transform;
         }
         .right-wing {
             transform-origin: 12px 5px;
             animation: flap-r 0.5s ease-in-out infinite alternate;
-            will-change: transform;
         }
         @keyframes flap-l {
             0% { transform: rotate(0deg); }
@@ -14482,10 +14510,6 @@ export default function App() {
             opacity: 0;
             transform-origin: left bottom;
             animation: shore-wash 5s infinite ease-in-out;
-            will-change: transform, opacity;
-            transform: translate3d(0, 0, 0);
-            backface-visibility: hidden;
-            -webkit-backface-visibility: hidden;
         }
         .shore-wave-layer-2 {
             animation-delay: 2.5s;
@@ -14515,7 +14539,6 @@ export default function App() {
             z-index: 3;
             width: 240px;
             height: 120px;
-            will-change: transform, opacity;
             transform: translate3d(0, 0, 0);
             backface-visibility: hidden;
             -webkit-backface-visibility: hidden;
@@ -14997,9 +15020,7 @@ export default function App() {
             bottom: var(--overlay-bottom);
             left: var(--overlay-left);
             width: var(--overlay-width);
-            background: rgba(15, 12, 9, 0.95);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
+            background: rgba(15, 12, 9, 0.97);
             border: var(--overlay-border);
             border-radius: var(--overlay-radius);
             z-index: 20;
@@ -15152,8 +15173,6 @@ export default function App() {
                 objectFit: 'cover',
                 zIndex: 2,
                 pointerEvents: 'none',
-                transform: 'translateZ(0)',
-                willChange: 'transform',
               }}
             />
           )}
@@ -15196,9 +15215,7 @@ export default function App() {
                         animationDelay: streak.delay,
                         animationDuration: weather === 'storm' ? `${parseFloat(streak.dur) * 0.7}s` : streak.dur,
                         opacity: streak.opacity,
-                        height: streak.height,
-                        willChange: 'transform',
-                        transform: 'translateZ(0)'
+                        height: streak.height
                       }}
                     />
                   ))}
@@ -15224,8 +15241,7 @@ export default function App() {
                   justifyContent: 'center',
                   cursor: 'pointer',
                   zIndex: 10,
-                  transform: 'translate(-14px, -18px)',
-                  willChange: 'transform'
+                  transform: 'translate(-14px, -18px)'
                 }} 
                 onClick={() => {
                   if (portDestroyed) {
@@ -15354,8 +15370,7 @@ export default function App() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  zIndex: 10,
-                  willChange: 'transform'
+                  zIndex: 10
                 }} 
                 onClick={() => {
                   if (portDestroyed) {
@@ -15425,11 +15440,7 @@ export default function App() {
                       objectFit: 'contain',
                       pointerEvents: 'none',
                       imageRendering: 'auto',
-                      transition: 'opacity 0.25s ease-in-out',
-                      willChange: 'transform',
-                      transform: 'translateZ(0)',
-                      backfaceVisibility: 'hidden',
-                      WebkitBackfaceVisibility: 'hidden'
+                      transition: 'opacity 0.25s ease-in-out'
                     }}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = "https://raw.githubusercontent.com/alwjyhnyazsrhan-blip/Aamaaq/refs/heads/main/level-01.png";
@@ -15451,14 +15462,14 @@ export default function App() {
                 const sDef = ship.defenseLevel || 1;
                 const isUpgraded = sSpeed > 1 || sCap > 1 || sDef > 1;
 
-                let mapAuraFilter = 'drop-shadow(0 10px 8px rgba(0,0,0,0.5))';
+                let mapAuraFilter = 'drop-shadow(0 6px 5px rgba(0,0,0,0.45))';
                 if (isUpgraded) {
                   if (sSpeed >= sCap && sSpeed >= sDef) {
-                    mapAuraFilter = `drop-shadow(0 0 8px rgba(6, 182, 212, 0.95)) drop-shadow(0 6px 6px rgba(0,0,0,0.6))`;
+                    mapAuraFilter = `drop-shadow(0 0 7px rgba(6, 182, 212, 0.9))`;
                   } else if (sCap >= sSpeed && sCap >= sDef) {
-                    mapAuraFilter = `drop-shadow(0 0 8px rgba(234, 179, 8, 0.95)) drop-shadow(0 6px 6px rgba(0,0,0,0.6))`;
+                    mapAuraFilter = `drop-shadow(0 0 7px rgba(234, 179, 8, 0.9))`;
                   } else {
-                    mapAuraFilter = `drop-shadow(0 0 8px rgba(16, 185, 129, 0.95)) drop-shadow(0 6px 6px rgba(0,0,0,0.6))`;
+                    mapAuraFilter = `drop-shadow(0 0 7px rgba(16, 185, 129, 0.9))`;
                   }
                 }
 
@@ -15477,13 +15488,11 @@ export default function App() {
                         left: renderShipLeft,
                         top: renderShipTop,
                         filter: isShipDestroyed 
-                          ? 'brightness(1.06) contrast(1.12) saturate(1.08) drop-shadow(0 0 14px rgba(249, 115, 22, 0.72))' 
+                          ? 'drop-shadow(0 0 10px rgba(249, 115, 22, 0.72))' 
                           : mapAuraFilter,
                         transition: `left ${ship.transitionDuration || '2s'} ease-in-out, top ${ship.transitionDuration || '2s'} ease-in-out, transform 0.25s ease-in-out`,
-                        willChange: 'left, top, transform',
-                        transform: `scaleX(${ship.scaleX}) translateZ(0)`,
-                        backfaceVisibility: 'hidden',
-                        WebkitBackfaceVisibility: 'hidden'
+                        willChange: ship.moving ? 'left, top, transform' : 'auto',
+                        transform: `scaleX(${ship.scaleX})`
                       }}
                       onClick={(e) => showMenu(e, ship)}
                     >
@@ -15514,7 +15523,7 @@ export default function App() {
                                 setStealControlShipId(ship.id);
                               }}
                               title={`جاري تنفيذ سرقة ضد @${ship.stealTargetName || 'قبطان'} — اضغط لإيقاف السرقة أو الاستمرار`}
-                              className="cursor-pointer hover:scale-105 transition-transform absolute left-1/2 flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-black border-2 shadow-lg whitespace-nowrap z-35 bg-gradient-to-r from-amber-600 to-orange-600 text-white border-amber-200 shadow-amber-500/50 animate-pulse"
+                              className="cursor-pointer hover:scale-105 transition-transform absolute left-1/2 flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-black border-2 shadow-lg whitespace-nowrap z-35 bg-gradient-to-r from-amber-600 to-orange-600 text-white border-amber-200 shadow-amber-500/50"
                               style={{
                                 bottom: getShipFishingTimerState(ship, timerNow).isFishing ? 'calc(100% + 50px)' : 'calc(100% - 8px)',
                                 transform: `translateX(-50%) scaleX(${ship.scaleX < 0 ? -1 : 1})`,
@@ -15550,7 +15559,7 @@ export default function App() {
                                   ? 'bg-slate-900/95 text-slate-300 border-slate-500 shadow-slate-950/60'
                                   : isFishStorageFull
                                   ? 'bg-rose-950/95 text-rose-200 border-rose-400/90 shadow-rose-900/60'
-                                  : 'bg-amber-950/95 text-amber-200 border-amber-400/90 shadow-amber-500/40 animate-pulse'
+                                  : 'bg-amber-950/95 text-amber-200 border-amber-400/90 shadow-amber-500/40'
                               }`}
                               style={{
                                 bottom: getShipFishingTimerState(ship, timerNow).isFishing ? 'calc(100% - 10px)' : 'calc(100% - 44px)',
@@ -18009,8 +18018,7 @@ export default function App() {
         <div style={{
           position: 'fixed',
           inset: 0,
-          background: 'rgba(0, 0, 0, 0.8)',
-          backdropFilter: 'blur(10px)',
+          background: 'rgba(0, 0, 0, 0.86)',
           zIndex: 9999,
           display: 'flex',
           alignItems: 'center',
@@ -19242,8 +19250,6 @@ export default function App() {
                   objectFit: 'cover',
                   zIndex: 1,
                   pointerEvents: 'none',
-                  transform: 'translateZ(0)',
-                  willChange: 'transform',
                 }}
               />
             )}
@@ -19299,8 +19305,7 @@ export default function App() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                zIndex: 20,
-                willChange: 'transform'
+                zIndex: 20
               }}
               onClick={() => {
                 const lvl = inspectedPlayer.fishStorageLevel || 1;
@@ -19405,8 +19410,7 @@ export default function App() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                zIndex: 10,
-                willChange: 'transform'
+                zIndex: 10
               }}
               onClick={() => {
                 const lvl = inspectedPlayer.shipTowerLevel || 1;
@@ -19805,10 +19809,9 @@ export default function App() {
                         zIndex: 18 + raidIdx,
                         pointerEvents: 'auto',
                         cursor: 'pointer',
-                        filter: 'drop-shadow(0 0 14px rgba(245, 158, 11, 0.92)) drop-shadow(0 10px 14px rgba(0,0,0,0.75))',
+                        filter: 'drop-shadow(0 0 10px rgba(245, 158, 11, 0.85))',
                         transition:
                           'left 2.2s cubic-bezier(0.22, 1, 0.36, 1), top 2.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.5s ease-in-out',
-                        willChange: 'left, top, transform',
                       }}
                     >
                       {isSailingIn && <div className="ship-wake" />}
@@ -19865,7 +19868,6 @@ export default function App() {
                             🏴‍☠️ سفينتك المهاجمة • {raidShip.name}
                           </div>
                           <div
-                            className="animate-pulse"
                             style={{
                               background: 'linear-gradient(90deg, #f59e0b, #ea580c)',
                               border: '1.5px solid #fffbeb',
@@ -19919,7 +19921,6 @@ export default function App() {
                           ['--thief-dy' as any]: `${thiefDyPx}px`,
                           animation: 'thief-steal-shuttle-left 2.2s ease-in-out infinite',
                           animationDelay: `${raidIdx * 0.25}s`,
-                          willChange: 'transform',
                         }}
                       >
                         <div
@@ -19941,7 +19942,7 @@ export default function App() {
                               width: '58px',
                               height: '58px',
                               objectFit: 'contain',
-                              filter: 'drop-shadow(0 0 10px rgba(250, 204, 21, 0.9)) drop-shadow(0 4px 8px rgba(0,0,0,0.85))',
+                              filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.85))',
                             }}
                           />
                         </div>
@@ -21982,9 +21983,7 @@ export default function App() {
             <div style={{
               position: 'fixed',
               inset: 0,
-              backgroundColor: 'rgba(0,0,0,0.88)',
-              backdropFilter: 'blur(8px)',
-              WebkitBackdropFilter: 'blur(8px)',
+              backgroundColor: 'rgba(0,0,0,0.9)',
               zIndex: 10600,
               display: 'flex',
               alignItems: 'center',
@@ -22885,7 +22884,7 @@ export default function App() {
 
         return (
           <div
-            className="fixed inset-0 z-[145] flex items-center justify-center bg-black/75 backdrop-blur-sm p-5 overflow-y-auto"
+            className="fixed inset-0 z-[145] flex items-center justify-center bg-black/82 p-5 overflow-y-auto"
             dir="rtl"
             onClick={() => setExpectedFishModalShipId(null)}
           >
@@ -23305,7 +23304,7 @@ export default function App() {
 
         return (
           <div
-            className="fixed inset-0 z-[135] flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+            className="fixed inset-0 z-[135] flex items-center justify-center bg-black/68 p-4"
             onClick={(e) => {
               e.stopPropagation();
               setMenu(prev => ({ ...prev, visible: false }));
@@ -23448,7 +23447,7 @@ export default function App() {
 
         return (
           <div
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 sm:p-6 overflow-y-auto"
+            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/82 p-4 sm:p-6 overflow-y-auto"
             dir="rtl"
             onClick={(e) => {
               if (e.target === e.currentTarget) setShipDetailsModalShipId(null);
@@ -24421,9 +24420,7 @@ export default function App() {
               position: 'fixed',
               inset: 0,
               zIndex: 100020,
-              background: 'rgba(0, 0, 0, 0.8)',
-              backdropFilter: 'blur(4px)',
-              WebkitBackdropFilter: 'blur(4px)',
+              background: 'rgba(0, 0, 0, 0.86)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -24687,9 +24684,7 @@ export default function App() {
             position: 'fixed',
             inset: 0,
             zIndex: 100025,
-            background: 'rgba(0, 0, 0, 0.72)',
-            backdropFilter: 'blur(3px)',
-            WebkitBackdropFilter: 'blur(3px)',
+            background: 'rgba(0, 0, 0, 0.82)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

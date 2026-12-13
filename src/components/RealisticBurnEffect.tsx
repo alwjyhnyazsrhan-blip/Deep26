@@ -74,37 +74,26 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Logical canvas coordinate space:
-    // Width = 320, Height = 380 so smoke column has generous headroom above hull/roof
-    const W = 320;
-    const H = 380;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Logical canvas coordinate space (dpr=1 saves 4x pixel fill on mobile)
+    const W = 240;
+    const H = 285;
+    canvas.width = W;
+    canvas.height = H;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-    // Respect reduced motion preference gently by lowering animation cadence
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sx = (v: number) => v * 0.75;
+    const sy = (v: number) => v * 0.75;
 
-    // Emitter centers in logical 320x380 space
-    // Note: Canvas covers left:-25%..right:-25% (150% width) and top:-110%..bottom:5% (215% height)
-    // So container box (0..100% width, 0..100% height) maps roughly to:
-    // X: [W * 0.1667 .. W * 0.8333] -> center is W * 0.5 = 160
-    // Y: top of entity ~ H * (1.10 / 2.15) = 194, bottom of entity ~ H * (2.10 / 2.15) = 371
     const emitters =
       variant === 'building'
         ? [
-            { x: 118, y: 274, scale: 0.95 * intensity }, // left wing / porch
-            { x: 162, y: 244, scale: 1.18 * intensity }, // central roof blaze
-            { x: 204, y: 278, scale: 0.88 * intensity }, // right wing
+            { x: sx(118), y: sy(274), scale: 0.9 * intensity },
+            { x: sx(162), y: sy(244), scale: 1.12 * intensity },
+            { x: sx(204), y: sy(278), scale: 0.84 * intensity },
           ]
         : [
-            { x: 170, y: 286, scale: 1.08 * intensity }, // main mid-deck / hull breach fire
-            { x: 190, y: 294, scale: 0.78 * intensity }, // side deck fire tongue
-            { x: 152, y: 292, scale: 0.62 * intensity }, // inner deck flare
+            { x: sx(170), y: sy(286), scale: 1.02 * intensity },
+            { x: sx(190), y: sy(294), scale: 0.74 * intensity },
           ];
 
     // Keep visual wind drifting smoothly upward-right across the entire harbor regardless of ship scaleX flip
@@ -115,17 +104,17 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
 
     const flameLobes: FlameLobe[] = [];
     emitters.forEach((em, idx) => {
-      const lobeCount = variant === 'building' ? 5 : 6;
+      const lobeCount = variant === 'building' ? 2 : 2;
       for (let i = 0; i < lobeCount; i++) {
-        const spread = (i - (lobeCount - 1) / 2) * (variant === 'building' ? 6.5 : 5.5);
+        const spread = (i - (lobeCount - 1) / 2) * (variant === 'building' ? 7 : 6);
         flameLobes.push({
           offsetX: em.x + spread,
-          offsetY: em.y + ((i % 2) * 3 - 1.5),
-          baseWidth: (11 + (i % 3) * 4.5) * em.scale,
-          height: (34 + ((i + idx) % 4) * 10) * em.scale,
-          speed: 3.4 + ((i * 1.3 + idx) % 2.4),
+          offsetY: em.y + ((i % 2) * 2 - 1),
+          baseWidth: (10 + (i % 2) * 4) * em.scale,
+          height: (28 + ((i + idx) % 3) * 8) * em.scale,
+          speed: 3.2 + ((i * 1.3 + idx) % 2.0),
           phase: numericSeed * 0.13 + i * 1.47 + idx * 2.1,
-          lean: windDir * (5 + (i % 3) * 3),
+          lean: windDir * (4 + (i % 2) * 3),
         });
       }
     });
@@ -183,15 +172,16 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
       });
     };
 
-    // Prewarm smoke column so destroyed ships/buildings immediately show full realistic smoke
-    const initialPuffs = variant === 'building' ? 42 : 34;
+    // Prewarm compact smoke column so destroyed entities show smoke immediately without high loop count
+    const initialPuffs = variant === 'building' ? 12 : 9;
     for (let i = 0; i < initialPuffs; i++) {
       spawnSmoke(i / initialPuffs);
     }
 
     let frame = 0;
     let rafId = 0;
-    let lastTime = performance.now();
+    let lastDrawTime = 0;
+    const frameIntervalMs = 85; // ~12 FPS cap keeps mobile CPU & GPU cool
 
     const drawFlameTongue = (
       bx: number,
@@ -206,7 +196,7 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
       const tipX = bx + lean + sway;
       const tipY = by - bh;
 
-      // 1. Outer deep orange-red flame sheath
+      // 1. Outer orange-red flame sheath
       ctx.beginPath();
       ctx.moveTo(bx - bw, by);
       ctx.bezierCurveTo(
@@ -226,19 +216,13 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
         by
       );
       ctx.quadraticCurveTo(bx, by + bw * 0.32, bx - bw, by);
-
-      const outerGrad = ctx.createLinearGradient(bx, by + 4, tipX, tipY);
-      outerGrad.addColorStop(0, 'rgba(239, 68, 16, 0.92)');
-      outerGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.85)');
-      outerGrad.addColorStop(0.82, 'rgba(234, 88, 12, 0.35)');
-      outerGrad.addColorStop(1, 'rgba(194, 65, 12, 0)');
-      ctx.fillStyle = outerGrad;
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.78)';
       ctx.fill();
 
-      // 2. Inner golden-yellow flame body
-      const ibw = bw * 0.62;
-      const ibh = bh * 0.74;
-      const itipX = bx + lean * 0.65 + sway * 0.75 + Math.sin(t * 9 + phase) * 1.5;
+      // 2. Inner golden-yellow flame core
+      const ibw = bw * 0.58;
+      const ibh = bh * 0.7;
+      const itipX = bx + lean * 0.65 + sway * 0.75 + Math.sin(t * 7 + phase) * 1.2;
       const itipY = by - ibh;
 
       ctx.beginPath();
@@ -260,177 +244,150 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
         by
       );
       ctx.quadraticCurveTo(bx, by + ibw * 0.24, bx - ibw, by);
-
-      const midGrad = ctx.createLinearGradient(bx, by + 2, itipX, itipY);
-      midGrad.addColorStop(0, 'rgba(255, 244, 175, 0.95)');
-      midGrad.addColorStop(0.45, 'rgba(253, 186, 48, 0.88)');
-      midGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-      ctx.fillStyle = midGrad;
-      ctx.fill();
-
-      // 3. White-hot incandescent base core
-      const coreR = bw * 0.56;
-      const coreGrad = ctx.createRadialGradient(bx, by - coreR * 0.45, 0.5, bx, by - coreR * 0.4, coreR * 1.35);
-      coreGrad.addColorStop(0, 'rgba(255, 255, 245, 0.96)');
-      coreGrad.addColorStop(0.42, 'rgba(254, 240, 138, 0.82)');
-      coreGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-      ctx.fillStyle = coreGrad;
-      ctx.beginPath();
-      ctx.arc(bx, by - coreR * 0.4, coreR * 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.88)';
       ctx.fill();
     };
 
     const tick = (now: number) => {
-      const dt = Math.min((now - lastTime) / 16.67, 2.5);
-      lastTime = now;
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+
+      if (now - lastDrawTime < frameIntervalMs) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      const dt = lastDrawTime === 0 ? 1 : Math.min((now - lastDrawTime) / 16.67, 5);
+      lastDrawTime = now;
       const t = now * 0.001;
       frame += 1;
 
-      if (!prefersReducedMotion || frame % 3 === 0) {
-        ctx.clearRect(0, 0, W, H);
+      ctx.clearRect(0, 0, W, H);
 
-        // Spawn smoke & sparks continuously
-        const spawnEvery = variant === 'building' ? 2 : 2;
-        if (frame % spawnEvery === 0 && smokePuffs.length < (variant === 'building' ? 56 : 44)) {
-          spawnSmoke(0);
-        }
-        if (frame % 3 === 0 && embers.length < 24) {
-          spawnEmber();
-        }
+      const maxSmoke = variant === 'building' ? 14 : 10;
+      if (frame % 2 === 0 && smokePuffs.length < maxSmoke) {
+        spawnSmoke(0);
+      }
+      if (frame % 3 === 0 && embers.length < 6) {
+        spawnEmber();
+      }
 
-        // 1. Update & Draw Thick Volumetric Charcoal Smoke Plume (back-to-front)
-        for (let i = smokePuffs.length - 1; i >= 0; i--) {
-          const p = smokePuffs[i];
-          p.life -= dt;
-          if (p.life <= 0) {
-            smokePuffs.splice(i, 1);
-            continue;
-          }
-
-          const progress = 1 - p.life / p.maxLife;
-          // Gentle turbulent drift matching angled sea wind
-          const curl = Math.sin(t * 2.2 + p.rotation + progress * 4) * 0.25;
-          p.x += (p.vx * (1 + progress * 0.42) + curl) * dt;
-          p.y += p.vy * (1 - progress * 0.12) * dt;
-          p.rotation += p.vr * dt;
-          p.radius = p.radius + (p.maxRadius - p.radius) * 0.032 * dt;
-
-          // Fade in quickly at base, maintain rich opacity through column, fade out smoothly at top
-          const fadeIn = Math.min(1, progress * 7.5);
-          const fadeOut = Math.pow(Math.max(0, 1 - Math.max(0, progress - 0.55) / 0.45), 1.35);
-          const baseAlpha = p.layer === 'core' ? 0.78 : 0.42;
-          const alpha = baseAlpha * fadeIn * fadeOut;
-
-          if (alpha <= 0.01) continue;
-
-          // Warm orange fire reflection illuminating the underside of lower smoke puffs
-          const underGlow = Math.max(0, 1 - progress * 3.1) * p.warmth;
-
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rotation);
-          // Slightly stretch smoke puffs along flow direction for painterly realism
-          ctx.scale(1.16, 0.94);
-
-          const r = p.radius;
-          const grad = ctx.createRadialGradient(0, r * 0.12, r * 0.08, 0, 0, r);
-
-          if (underGlow > 0.15) {
-            // Base smoke lit from below by flames
-            const cr = Math.round(28 + underGlow * 135);
-            const cg = Math.round(22 + underGlow * 55);
-            const cb = Math.round(20 + underGlow * 10);
-            grad.addColorStop(0, `rgba(22, 17, 16, ${Math.min(0.88, alpha * 1.05)})`);
-            grad.addColorStop(0.45, `rgba(${cr}, ${cg}, ${cb}, ${alpha * 0.85})`);
-            grad.addColorStop(0.78, `rgba(68, 52, 44, ${alpha * 0.42})`);
-            grad.addColorStop(1, 'rgba(40, 34, 30, 0)');
-          } else {
-            // Upper thick charcoal soot smoke
-            grad.addColorStop(0, `rgba(18, 16, 16, ${alpha})`);
-            grad.addColorStop(0.48, `rgba(36, 33, 32, ${alpha * 0.78})`);
-            grad.addColorStop(0.8, `rgba(66, 61, 58, ${alpha * 0.36})`);
-            grad.addColorStop(1, 'rgba(55, 50, 48, 0)');
-          }
-
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(0, 0, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+      // 1. Update & Draw Lightweight Volumetric Smoke Plume
+      for (let i = smokePuffs.length - 1; i >= 0; i--) {
+        const p = smokePuffs[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          smokePuffs.splice(i, 1);
+          continue;
         }
 
-        // 2. Additive Warm Firelight Ambient Glow & Layered Flickering Flames
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
+        const progress = 1 - p.life / p.maxLife;
+        const curl = Math.sin(t * 2.0 + p.rotation + progress * 3.5) * 0.2;
+        p.x += (p.vx * (1 + progress * 0.4) + curl) * dt * 0.75;
+        p.y += p.vy * (1 - progress * 0.12) * dt * 0.75;
+        p.rotation += p.vr * dt;
+        p.radius = p.radius + (p.maxRadius * 0.78 - p.radius) * 0.032 * dt;
 
-        for (const em of emitters) {
-          const pulse = 0.92 + Math.sin(t * 7.5 + em.x) * 0.08;
-          const glowR = (variant === 'building' ? 68 : 60) * em.scale * pulse;
-          const halo = ctx.createRadialGradient(em.x, em.y - 12, 2, em.x, em.y - 10, glowR);
-          halo.addColorStop(0, 'rgba(255, 165, 55, 0.48)');
-          halo.addColorStop(0.42, 'rgba(234, 88, 12, 0.28)');
-          halo.addColorStop(0.75, 'rgba(185, 28, 28, 0.1)');
-          halo.addColorStop(1, 'rgba(185, 28, 28, 0)');
-          ctx.fillStyle = halo;
-          ctx.beginPath();
-          ctx.arc(em.x, em.y - 10, glowR, 0, Math.PI * 2);
-          ctx.fill();
+        const fadeIn = Math.min(1, progress * 7.5);
+        const fadeOut = Math.pow(Math.max(0, 1 - Math.max(0, progress - 0.55) / 0.45), 1.35);
+        const baseAlpha = p.layer === 'core' ? 0.56 : 0.34;
+        const alpha = baseAlpha * fadeIn * fadeOut;
+
+        if (alpha <= 0.02) continue;
+
+        const underGlow = Math.max(0, 1 - progress * 3.1) * p.warmth;
+        const r = p.radius;
+
+        ctx.fillStyle = underGlow > 0.2
+          ? `rgba(${Math.round(45 + underGlow * 100)}, ${Math.round(30 + underGlow * 40)}, 24, ${alpha * 0.55})`
+          : `rgba(42, 38, 36, ${alpha * 0.45})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `rgba(20, 17, 16, ${alpha * 0.72})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r * 0.58, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Firelight Glow & Flickering Flames
+      for (const em of emitters) {
+        const glowR = (variant === 'building' ? 38 : 34) * em.scale;
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.22)';
+        ctx.beginPath();
+        ctx.arc(em.x, em.y - 8, glowR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const lobe of flameLobes) {
+        const flickerH =
+          lobe.height *
+          (0.86 + 0.16 * Math.sin(t * lobe.speed * 1.9 + lobe.phase));
+        const flickerW =
+          lobe.baseWidth * (0.9 + 0.12 * Math.cos(t * lobe.speed * 2.1 + lobe.phase));
+        const sway = Math.sin(t * lobe.speed * 2.0 + lobe.phase) * 4.2;
+
+        drawFlameTongue(
+          lobe.offsetX,
+          lobe.offsetY,
+          flickerW,
+          flickerH,
+          sway,
+          lobe.lean,
+          t,
+          lobe.phase
+        );
+      }
+
+      // 3. Embers / Sparks
+      for (let i = embers.length - 1; i >= 0; i--) {
+        const s = embers[i];
+        s.life -= dt;
+        if (s.life <= 0) {
+          embers.splice(i, 1);
+          continue;
         }
+        const prog = 1 - s.life / s.maxLife;
+        s.x += (s.vx + Math.sin(t * 7 + s.phase) * 0.35) * dt * 0.75;
+        s.y += s.vy * dt * 0.75;
 
-        for (const lobe of flameLobes) {
-          const flickerH =
-            lobe.height *
-            (0.84 +
-              0.18 * Math.sin(t * lobe.speed * 1.9 + lobe.phase) +
-              0.09 * Math.cos(t * lobe.speed * 3.7 + lobe.phase * 1.7));
-          const flickerW =
-            lobe.baseWidth * (0.9 + 0.14 * Math.cos(t * lobe.speed * 2.3 + lobe.phase));
-          const sway =
-            Math.sin(t * lobe.speed * 2.1 + lobe.phase) * 5.5 +
-            Math.cos(t * lobe.speed * 4.1 + lobe.phase) * 2.2;
-
-          drawFlameTongue(
-            lobe.offsetX,
-            lobe.offsetY,
-            flickerW,
-            flickerH,
-            sway,
-            lobe.lean,
-            t,
-            lobe.phase
-          );
-        }
-
-        // 3. Glowing Embers / Sparks rising into the smoke plume
-        for (let i = embers.length - 1; i >= 0; i--) {
-          const s = embers[i];
-          s.life -= dt;
-          if (s.life <= 0) {
-            embers.splice(i, 1);
-            continue;
-          }
-          const prog = 1 - s.life / s.maxLife;
-          s.x += (s.vx + Math.sin(t * 8 + s.phase) * 0.45) * dt;
-          s.y += s.vy * dt;
-
-          const sparkAlpha = Math.max(0, 1 - prog);
-          ctx.fillStyle =
-            prog < 0.4
-              ? `rgba(255, 248, 185, ${sparkAlpha})`
-              : `rgba(251, 146, 60, ${sparkAlpha * 0.9})`;
-          ctx.beginPath();
-          ctx.arc(s.x, s.y, s.size * (1 - prog * 0.4), 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.restore();
+        const sparkAlpha = Math.max(0, 1 - prog);
+        ctx.fillStyle =
+          prog < 0.4
+            ? `rgba(255, 248, 185, ${sparkAlpha})`
+            : `rgba(251, 146, 60, ${sparkAlpha * 0.9})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size * (1 - prog * 0.4), 0, Math.PI * 2);
+        ctx.fill();
       }
 
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastDrawTime = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(tick);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [variant, flipX, numericSeed, intensity]);
 
   return (
@@ -457,8 +414,7 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
               height: '52%',
               borderRadius: '50%',
               background:
-                'radial-gradient(ellipse at 58% 58%, rgba(255, 145, 35, 0.42) 0%, rgba(234, 88, 12, 0.22) 45%, transparent 78%)',
-              mixBlendMode: 'screen',
+                'radial-gradient(ellipse at 58% 58%, rgba(255, 145, 35, 0.36) 0%, rgba(234, 88, 12, 0.16) 45%, transparent 78%)',
               pointerEvents: 'none',
             }}
           />
@@ -537,8 +493,7 @@ export const RealisticBurnEffect: React.FC<RealisticBurnEffectProps> = ({
               height: '72%',
               borderRadius: '50%',
               background:
-                'radial-gradient(ellipse at 50% 58%, rgba(255, 148, 36, 0.44) 0%, rgba(234, 88, 12, 0.22) 52%, transparent 80%)',
-              mixBlendMode: 'screen',
+                'radial-gradient(ellipse at 50% 58%, rgba(255, 148, 36, 0.36) 0%, rgba(234, 88, 12, 0.16) 52%, transparent 80%)',
               pointerEvents: 'none',
             }}
           />

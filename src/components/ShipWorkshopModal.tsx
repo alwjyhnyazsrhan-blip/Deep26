@@ -132,7 +132,7 @@ export const ShipWorkshopModal: React.FC<ShipWorkshopModalProps> = ({
                 >
                   <span>{shipLabel}</span>
                   {isDamaged ? (
-                    <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse border border-white" title="متضررة" />
+                    <span className="w-3 h-3 rounded-full bg-red-500 border border-white" title="متضررة" />
                   ) : (
                     <span className="w-3 h-3 rounded-full bg-emerald-400 border border-white" title="جاهزة" />
                   )}

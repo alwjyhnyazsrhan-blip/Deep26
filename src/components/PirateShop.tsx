@@ -819,9 +819,7 @@ export default function PirateShop({
           position: 'relative',
           zIndex: 20,
           width: '100%',
-          background: 'linear-gradient(180deg, rgba(2, 6, 18, 0.88) 0%, rgba(2, 6, 18, 0.45) 85%, transparent 100%)',
-          backdropFilter: 'blur(6px)',
-          WebkitBackdropFilter: 'blur(6px)',
+          background: 'linear-gradient(180deg, rgba(2, 6, 18, 0.94) 0%, rgba(2, 6, 18, 0.72) 85%, transparent 100%)',
           borderBottom: '1.5px solid rgba(212, 175, 55, 0.4)',
           boxShadow: '0 4px 16px rgba(0,0,0,0.6)',
           display: 'flex',
@@ -887,7 +885,6 @@ export default function PirateShop({
               fontWeight: '900',
               cursor: 'pointer',
               transition: 'all 0.2s ease',
-              backdropFilter: 'blur(4px)',
               whiteSpace: 'nowrap',
             }}
           >
@@ -1046,7 +1043,7 @@ export default function PirateShop({
         style={{
           position: 'relative',
           zIndex: 10,
-          background: 'rgba(12, 10, 18, 0.88)',
+          background: 'rgba(12, 10, 18, 0.94)',
           borderBottom: '2px solid rgba(212, 175, 55, 0.45)',
           padding: '10px 12px',
           display: 'flex',
@@ -1055,8 +1052,6 @@ export default function PirateShop({
           whiteSpace: 'nowrap',
           justifyContent: 'flex-start',
           alignItems: 'center',
-          backdropFilter: 'blur(8px)',
-          WebkitBackdropFilter: 'blur(8px)',
         }}
       >
         {[
@@ -1132,12 +1127,10 @@ export default function PirateShop({
           >
             <div
               style={{
-                background: 'rgba(3, 10, 24, 0.82)',
+                background: 'rgba(3, 10, 24, 0.92)',
                 border: '1.5px solid rgba(56, 189, 248, 0.5)',
                 borderRadius: '16px',
                 padding: '14px 22px',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
                 boxShadow: '0 8px 30px rgba(0,0,0,0.8), 0 0 20px rgba(56, 189, 248, 0.3)',
                 maxWidth: '380px',
               }}
@@ -1183,9 +1176,7 @@ export default function PirateShop({
             {/* Top Banner & Price Header */}
             <div
               style={{
-                background: 'linear-gradient(135deg, rgba(24, 14, 52, 0.94) 0%, rgba(44, 16, 68, 0.94) 55%, rgba(62, 28, 12, 0.94) 100%)',
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
+                background: 'linear-gradient(135deg, rgba(24, 14, 52, 0.97) 0%, rgba(44, 16, 68, 0.97) 55%, rgba(62, 28, 12, 0.97) 100%)',
                 border: '2.5px solid #eab308',
                 borderRadius: '22px',
                 padding: '22px 24px',
@@ -1255,9 +1246,7 @@ export default function PirateShop({
                 <div
                   key={shipSpec.image}
                   style={{
-                    background: 'linear-gradient(180deg, rgba(16, 12, 34, 0.94) 0%, rgba(8, 6, 20, 0.98) 100%)',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
+                    background: 'linear-gradient(180deg, rgba(16, 12, 34, 0.97) 0%, rgba(8, 6, 20, 0.99) 100%)',
                     border: `2.5px solid ${shipSpec.accentColor}`,
                     borderRadius: '22px',
                     padding: '18px 14px 20px',
@@ -1778,9 +1767,7 @@ export default function PirateShop({
                   <div
                     key={item.id}
                     style={{
-                      background: 'linear-gradient(to bottom, rgba(42, 15, 5, 0.92), rgba(20, 6, 2, 0.97))',
-                      backdropFilter: 'blur(8px)',
-                      WebkitBackdropFilter: 'blur(8px)',
+                      background: 'linear-gradient(to bottom, rgba(42, 15, 5, 0.96), rgba(20, 6, 2, 0.99))',
                       border: '2px solid rgba(249, 115, 22, 0.78)',
                       borderRadius: '18px',
                       padding: '20px 20px',
@@ -2252,7 +2239,6 @@ export default function PirateShop({
                         fontWeight: '900',
                         padding: '6px 14px',
                         boxShadow: '0 2px 8px rgba(0,0,0,0.65)',
-                        backdropFilter: 'blur(4px)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '6px',
@@ -2316,8 +2302,7 @@ export default function PirateShop({
                     style={{
                       position: 'relative',
                       marginTop: 'auto',
-                      background: 'linear-gradient(to top, rgba(6, 10, 22, 0.98) 0%, rgba(6, 10, 22, 0.95) 84%, rgba(6, 10, 22, 0.74) 100%)',
-                      backdropFilter: 'blur(8px)',
+                      background: 'linear-gradient(to top, rgba(6, 10, 22, 0.99) 0%, rgba(6, 10, 22, 0.97) 84%, rgba(6, 10, 22, 0.85) 100%)',
                       padding: '18px 18px 18px 18px',
                       borderTop: '2px solid rgba(250, 204, 21, 0.38)',
                       display: 'flex',
@@ -2584,9 +2569,7 @@ export default function PirateShop({
           <div style={{ marginTop: '32px' }}>
             <div
               style={{
-                background: 'linear-gradient(90deg, rgba(30, 27, 75, 0.9), rgba(49, 16, 63, 0.9))',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
+                background: 'linear-gradient(90deg, rgba(30, 27, 75, 0.96), rgba(49, 16, 63, 0.96))',
                 border: '2px solid rgba(168, 85, 247, 0.75)',
                 borderRadius: '14px',
                 padding: '14px 20px',
@@ -2610,9 +2593,7 @@ export default function PirateShop({
                 <div
                   key={item.key}
                   style={{
-                    background: 'linear-gradient(to bottom, rgba(24, 9, 43, 0.88), rgba(12, 4, 23, 0.95))',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
+                    background: 'linear-gradient(to bottom, rgba(24, 9, 43, 0.95), rgba(12, 4, 23, 0.98))',
                     border: '2px solid rgba(168, 85, 247, 0.7)',
                     borderRadius: '16px',
                     padding: '22px 16px',
@@ -2703,9 +2684,7 @@ export default function PirateShop({
           <div>
             <div
               style={{
-                background: 'linear-gradient(90deg, rgba(6, 78, 59, 0.9), rgba(2, 44, 34, 0.9))',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
+                background: 'linear-gradient(90deg, rgba(6, 78, 59, 0.96), rgba(2, 44, 34, 0.96))',
                 border: '2px solid rgba(16, 185, 129, 0.75)',
                 borderRadius: '14px',
                 padding: '14px 20px',
@@ -2734,9 +2713,7 @@ export default function PirateShop({
                   <div
                     key={bg.id}
                     style={{
-                      background: 'linear-gradient(to bottom, rgba(6, 35, 28, 0.92), rgba(3, 20, 16, 0.96))',
-                      backdropFilter: 'blur(8px)',
-                      WebkitBackdropFilter: 'blur(8px)',
+                      background: 'linear-gradient(to bottom, rgba(6, 35, 28, 0.96), rgba(3, 20, 16, 0.98))',
                       border: isEquipped ? '2.5px solid #facc15' : '2px solid rgba(16, 185, 129, 0.65)',
                       borderRadius: '16px',
                       padding: '14px',
@@ -3321,9 +3298,7 @@ export default function PirateShop({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(2, 6, 18, 0.88)',
-            backdropFilter: 'blur(6px)',
-            WebkitBackdropFilter: 'blur(6px)',
+            background: 'rgba(2, 6, 18, 0.92)',
             zIndex: 300,
             display: 'flex',
             alignItems: 'center',

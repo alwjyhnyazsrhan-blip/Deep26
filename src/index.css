@@ -71,3 +71,11 @@ button, [role="button"] {
 .animate-spin-slow {
   animation: spin 12s linear infinite;
 }
+
+.app-tab-hidden *,
+.app-tab-hidden *::before,
+.app-tab-hidden *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+

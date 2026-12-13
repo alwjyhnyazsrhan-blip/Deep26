@@ -2241,9 +2241,7 @@ export const TribeMonsterHarborBattle: React.FC<TribeMonsterHarborBattleProps> =
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(2, 6, 16, 0.82)',
-            backdropFilter: 'blur(5px)',
-            WebkitBackdropFilter: 'blur(5px)',
+            background: 'rgba(2, 6, 16, 0.90)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

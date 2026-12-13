@@ -34,7 +34,7 @@ export const InGameNotificationBanner: React.FC<InGameNotificationBannerProps> =
 
     const durationMs =
       notification.type === 'TRIBE_INVITE' ? 12000 : 4500;
-    const intervalTime = 50;
+    const intervalTime = 250;
     const step = (intervalTime / durationMs) * 100;
 
     setProgress(100);
@@ -44,7 +44,9 @@ export const InGameNotificationBanner: React.FC<InGameNotificationBannerProps> =
     }, durationMs);
 
     const interval = setInterval(() => {
-      setProgress((prev) => Math.max(0, prev - step));
+      if (!document.hidden) {
+        setProgress((prev) => Math.max(0, prev - step));
+      }
     }, intervalTime);
 
     return () => {
@@ -128,10 +130,10 @@ export const InGameNotificationBanner: React.FC<InGameNotificationBannerProps> =
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: -70, opacity: 0, scale: 0.92 }}
           transition={{ type: 'spring', stiffness: 450, damping: 28 }}
-          className={`pointer-events-auto relative w-full max-w-xl sm:max-w-2xl rounded-2xl sm:rounded-3xl p-4 sm:p-5 backdrop-blur-2xl ${theme.bg} ${theme.border} ${theme.shadow} overflow-hidden`}
+          className={`pointer-events-auto relative w-full max-w-xl sm:max-w-2xl rounded-2xl sm:rounded-3xl p-4 sm:p-5 ${theme.bg} ${theme.border} ${theme.shadow} overflow-hidden`}
         >
-          {/* Subtle Ambient Background Pulse */}
-          <div className={`absolute inset-0 ${theme.glowColor} pointer-events-none animate-pulse`} />
+          {/* Subtle Ambient Background Highlight */}
+          <div className={`absolute inset-0 ${theme.glowColor} pointer-events-none`} />
 
           <div className="relative flex items-center justify-between gap-3.5 sm:gap-4 z-10">
             {/* Left/Start Icon with Custom Emblem or Emoji */}
@@ -142,13 +144,13 @@ export const InGameNotificationBanner: React.FC<InGameNotificationBannerProps> =
                 {notification.icon ? (
                   <span className="leading-none drop-shadow">{notification.icon}</span>
                 ) : (
-                  <IconComponent className="w-7 h-7 sm:w-8 sm:h-8 animate-bounce" />
+                  <IconComponent className="w-7 h-7 sm:w-8 sm:h-8" />
                 )}
                 {isMilestone && (
-                  <Sparkles className="absolute -top-1.5 -right-1.5 w-5 h-5 text-yellow-300 animate-spin" />
+                  <Sparkles className="absolute -top-1.5 -right-1.5 w-5 h-5 text-yellow-300" />
                 )}
                 {isAttack && (
-                  <Flame className="absolute -top-1.5 -right-1.5 w-5 h-5 text-red-400 animate-pulse" />
+                  <Flame className="absolute -top-1.5 -right-1.5 w-5 h-5 text-red-400" />
                 )}
               </div>
 

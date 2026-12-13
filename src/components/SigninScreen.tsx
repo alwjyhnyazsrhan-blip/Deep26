@@ -506,14 +506,14 @@ export default function SigninScreen({ onSuccess, onNavigateToRegister, onNaviga
 
       {/* Domain Authorization Helper Modal / Google Quick Entry */}
       {showDomainModal && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
+        <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/90 animate-fade-in">
           <div className="bg-[#0b101d] border-2 border-amber-600/70 rounded-2xl p-6 max-w-md w-full text-right shadow-[0_0_50px_rgba(217,119,6,0.45)] relative overflow-hidden font-['Cairo',_sans-serif]">
             {/* Decorative golden bar */}
             <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-amber-600 via-yellow-400 to-amber-600" />
             
             {/* Success State */}
             {fallbackSuccess ? (
-              <div className="py-8 text-center flex flex-col items-center justify-center animate-pulse">
+              <div className="py-8 text-center flex flex-col items-center justify-center">
                 <span className="text-5xl mb-4">⚓</span>
                 <h3 className="text-2xl font-bold text-yellow-400 mb-2">مرحباً بك يا قبطان!</h3>
                 <p className="text-sm text-gray-300">جاري إعداد سفينتك ومزامنة بياناتك مع خوادم اللعبة...</p>

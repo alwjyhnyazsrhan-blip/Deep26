@@ -4773,7 +4773,13 @@ export default function App() {
   const [showAttackNotifications, setShowAttackNotifications] = useState(true);
   const [showChestNotifications, setShowChestNotifications] = useState(true);
   const [showPopupAlerts, setShowPopupAlerts] = useState(true);
-  const [disableAnimatedBackground, setDisableAnimatedBackground] = useState(true);
+  const [disableAnimatedBackground, setDisableAnimatedBackground] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('deep_kings_bg_video_enabled') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [powerSaver, setPowerSaver] = useState(true);
   const [showSoundTones, setShowSoundTones] = useState(true);
   const [customizeIconFunctions, setCustomizeIconFunctions] = useState(true);
@@ -5178,12 +5184,21 @@ export default function App() {
   }, [tide]);
 
   // --- Harbor Background Video Controller ---
+  const handleToggleBackgroundVideo = useCallback((enabled: boolean) => {
+    setDisableAnimatedBackground(!enabled);
+    try {
+      window.localStorage.setItem('deep_kings_bg_video_enabled', enabled ? '1' : '0');
+    } catch {}
+  }, []);
+
   const shouldPlayHarborVideo =
     isLoggedIn &&
     !portDestroyed &&
     bgTheme === 'classic' &&
     !disableAnimatedBackground &&
-    !powerSaver;
+    activeTab === 'harbor' &&
+    !inspectedPlayerShipVisit &&
+    !isPageHidden;
 
   useEffect(() => {
     const video = videoRefA.current;
@@ -5737,6 +5752,8 @@ export default function App() {
         showChestNotifications,
         showPopupAlerts,
         disableAnimatedBackground,
+        bgVideoUserConfigured:
+          typeof window !== 'undefined' && window.localStorage.getItem('deep_kings_bg_video_enabled') !== null,
         powerSaver,
         showSoundTones,
         customizeIconFunctions,
@@ -6081,7 +6098,18 @@ export default function App() {
       if (typeof s.showAttackNotifications === 'boolean') setShowAttackNotifications(s.showAttackNotifications);
       if (typeof s.showChestNotifications === 'boolean') setShowChestNotifications(s.showChestNotifications);
       if (typeof s.showPopupAlerts === 'boolean') setShowPopupAlerts(s.showPopupAlerts);
-      setDisableAnimatedBackground(true);
+      const localBgPref =
+        typeof window !== 'undefined' ? window.localStorage.getItem('deep_kings_bg_video_enabled') : null;
+      if (localBgPref === '1' || localBgPref === '0') {
+        setDisableAnimatedBackground(localBgPref !== '1');
+      } else if (s.bgVideoUserConfigured === true && typeof s.disableAnimatedBackground === 'boolean') {
+        setDisableAnimatedBackground(s.disableAnimatedBackground);
+        try {
+          window.localStorage.setItem('deep_kings_bg_video_enabled', s.disableAnimatedBackground ? '0' : '1');
+        } catch {}
+      } else {
+        setDisableAnimatedBackground(true);
+      }
       setPowerSaver(true);
       if (typeof s.showSoundTones === 'boolean') setShowSoundTones(s.showSoundTones);
       if (typeof s.customizeIconFunctions === 'boolean') setCustomizeIconFunctions(s.customizeIconFunctions);
@@ -15156,7 +15184,7 @@ export default function App() {
             </>
           )}
 
-          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && !powerSaver && (
+          {!portDestroyed && bgTheme === 'classic' && !disableAnimatedBackground && (
             <video
               ref={videoRefA}
               src="/background_video.mp4?v=2"
@@ -16145,6 +16173,8 @@ export default function App() {
           handleLogout={handleLogout}
           handleDeleteAccountPermanently={handleDeleteAccountPermanently}
           showToast={showToast}
+          isBackgroundVideoEnabled={!disableAnimatedBackground}
+          onToggleBackgroundVideo={handleToggleBackgroundVideo}
           onClose={() => setActiveTab('harbor')}
         />
       )}
@@ -19233,7 +19263,7 @@ export default function App() {
             }}
           >
             {/* Real animated water background video - only if port is not destroyed and uses classic harbor */}
-            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !powerSaver && (
+            {!inspectedPlayer.portDestroyed && (!inspectedPlayer.bgTheme || inspectedPlayer.bgTheme === 'classic') && !disableAnimatedBackground && !isPageHidden && (
               <video
                 src="/background_video.mp4?v=2"
                 playsInline

@@ -16,6 +16,7 @@ import {
   Settings,
   Trash2,
   User,
+  Video,
 } from 'lucide-react';
 import { auth } from '../firebase';
 
@@ -30,6 +31,8 @@ interface SettingsViewProps {
   handleLogout: () => Promise<void> | void;
   handleDeleteAccountPermanently: () => Promise<void> | void;
   showToast: (msg: string, type: 'success' | 'error' | 'warning' | 'info') => void;
+  isBackgroundVideoEnabled?: boolean;
+  onToggleBackgroundVideo?: (enabled: boolean) => void;
   onClose: () => void;
 }
 
@@ -58,6 +61,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   handleLogout,
   handleDeleteAccountPermanently,
   showToast,
+  isBackgroundVideoEnabled = false,
+  onToggleBackgroundVideo,
   onClose,
 }) => {
   const [copiedId, setCopiedId] = useState(false);
@@ -613,6 +618,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Row 3: فيديو الخلفية */}
+              <div className="flex items-center justify-between gap-5">
+                <div className="flex items-center gap-4">
+                  <Video size={42} strokeWidth={2.3} className="shrink-0 text-[#FACC15]" />
+                  <span className="text-[32px] font-black text-white whitespace-nowrap">
+                    فيديو الخلفية
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !isBackgroundVideoEnabled;
+                    onToggleBackgroundVideo?.(next);
+                    showToast(
+                      next
+                        ? 'تم تفعيل فيديو الخلفية'
+                        : 'تم إيقاف فيديو الخلفية لتقليل الحرارة وتوفير البطارية',
+                      next ? 'info' : 'success'
+                    );
+                  }}
+                  aria-pressed={isBackgroundVideoEnabled}
+                  className={`flex h-[78px] min-w-[342px] items-center justify-center gap-3 rounded-full border-[3.5px] px-6 text-[31px] font-black transition-all hover:brightness-105 active:scale-[0.98] cursor-pointer ${
+                    isBackgroundVideoEnabled
+                      ? 'border-[#BBF7D0] text-white'
+                      : 'border-[#94A3B8] text-[#E2E8F0]'
+                  }`}
+                  style={{
+                    background: isBackgroundVideoEnabled
+                      ? 'linear-gradient(180deg, #4ADE80 0%, #16A34A 46%, #15803D 100%)'
+                      : 'linear-gradient(180deg, #334155 0%, #1E293B 55%, #0F172A 100%)',
+                    boxShadow:
+                      '0 6px 16px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.35)',
+                  }}
+                >
+                  <span>{isBackgroundVideoEnabled ? 'مفعّل' : 'متوقف'}</span>
+                  {isBackgroundVideoEnabled && <Check size={30} strokeWidth={3} className="shrink-0" />}
+                </button>
               </div>
             </div>
           </section>
